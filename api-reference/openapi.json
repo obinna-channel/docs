@@ -1,0 +1,2899 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Marks Partner API",
+    "version": "v2",
+    "description": "Marks is an FX hedging platform. This API lets you open and manage hedges programmatically, currently on USDT/NGN, with more pairs to follow.\n\nEach hedge is a non-deliverable forward (NDF): a contract that fixes an exchange rate for a chosen tenor and cash-settles the difference at maturity, with no physical delivery of currency. A hedge opens at the prevailing spot rate, accrues carry over its tenor, and settles in USDC.\n\nThe API is organized around four areas:\n\n- **Market data** - available markets, prices, capacity, and the current carry rate.\n- **Account** - your balance, margin, exposure, and unrealized P&L.\n- **Quotes** - an indicative price and cost breakdown for a hedge before you open it.\n- **Hedges** - open, monitor, close, and review hedges.\n\nEvery response uses the same envelope: `{ \"data\", \"error\", \"meta\" }`. On success `data` is populated and `error` is null; on failure `data` is null and `error` carries a machine-readable `code`, a `message`, and optional `details`. Amounts are in USDC unless noted.\n"
+  },
+  "servers": [
+    {
+      "url": "https://api.marks.finance/api/v2/partners",
+      "description": "Base URL (mode is selected by the API key prefix / X-Marks-Mode header)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Authentication",
+      "description": "Every request authenticates with your API key, sent as a Bearer token:\n\n```\nAuthorization: Bearer mk_live_xxxxxxxx\n```\n\nCreate and manage keys in Settings. The full key is shown only once at creation and cannot be retrieved later, so save it somewhere secure and keep it secret. A request without a valid key returns `401`.\n\nYour key prefix selects the environment:\n\n- `mk_live_` - production\n- `mk_test_` - sandbox\n\nThe prefix is authoritative: a `mk_test_` key always runs against the sandbox, so a test call can never reach production by accident. The same endpoints serve both; only the key differs.\n"
+    },
+    {
+      "name": "Sandbox",
+      "description": "The sandbox is a full copy of the API running against test infrastructure, so code that works in the sandbox works in production unchanged. Use it to build and verify your integration before going live.\n\nCreate a `mk_test_` key in Settings and send it as your Bearer token. Sandbox accounts are funded with test balances, so you can open and settle hedges end to end without real money.\n\nSandbox and production are fully isolated, with separate balances, positions, and history. A test key cannot see or touch production data.\n\nPrices in the sandbox track the same live FX rates as production. Fees in the sandbox are indicative and may differ from production.\n\nIn the reference below, **Test Request** calls the API live with the key you provide. With a `mk_test_` key this is safe to experiment with freely. With a `mk_live_` key the calls are real, and opening a hedge places a real position.\n"
+    },
+    {
+      "name": "Errors",
+      "description": "Every error response has `data: null` and a populated `error` with a stable `code`, a human-readable `message`, and optional `details`. Branch on `code`.\n\n| Code | HTTP | Meaning |\n|---|---|---|\n| `validation_error` | 400 | Malformed or missing fields (see `details.fields`) |\n| `market_not_allowed` | 400 | Market not enabled for your account |\n| `exposure_exceeded` | 400 | Total open exposure would exceed your cap (see `details.available_headroom_usd`) |\n| `insufficient_collateral` | 400 | Not enough balance for the requested size |\n| `hedge_not_open` | 400 | The target hedge is not open, so it can't be added to |\n| `account_not_configured` | 400 | Your partner account has no on-chain account set yet |\n| `missing_credentials` | 401 | No `Authorization` header |\n| `invalid_api_key` | 401 | API key not found or revoked |\n| `insufficient_scope` | 403 | API key lacks the required scope |\n| `account_forbidden` | 403 | The requested account is not yours |\n| `hedge_not_found` | 404 | No hedge with that id on your account |\n| `no_open_hedge` | 404 | No open hedge on that market + side to add to (open one instead) |\n| `hedge_exists` | 409 | You already have an open hedge on that market + side; add to it or settle it first |\n| `idempotency_in_flight` | 409 | A request with this `Idempotency-Key` is still processing |\n| `idempotency_key_reuse` | 409 | `Idempotency-Key` reused with a different request body |\n| `rate_limited` | 429 | Too many requests |\n| `quote_failed` | 502 | Could not build a quote |\n| `execution_failed` | 502 | The order could not be submitted |\n| `onchain_read_failed` | 502 | Could not read market or account data |\n| `price_unavailable` | 503 | Price feed temporarily unavailable |\n| `executor_unavailable` | 503 | Execution service temporarily unavailable |\n| `service_unavailable` | 503 | A required service is temporarily unavailable |\n\n5xx errors are transient; retry with backoff.\n"
+    },
+    {
+      "name": "Market data",
+      "description": "Read-only market data to size and price hedges before opening them.\n\n- `GET /markets` lists the markets available to you, with each market's status, current rate, available capacity per side, and daily carry rate.\n- `GET /prices` returns the latest mid rate for one or more pairs.\n\nPrices here are indicative mid rates for reference. The executable price for a hedge, with impact applied, comes from a quote.\n"
+    },
+    {
+      "name": "Account",
+      "description": "Your account: balances, margin, exposure, and open positions.\n\n- `GET /account` returns a summary - free balance, margin in use, total exposure, and unrealized P&L.\n- `GET /positions` returns each open position with its entry, mark price, gross and net P&L, accrued carry, and net margin.\n\nAmounts are in USDC.\n"
+    },
+    {
+      "name": "Quotes",
+      "description": "Price a hedge before you open it. Quotes are indicative: they are not binding and not persisted, and opening a hedge re-prices against the live rate."
+    },
+    {
+      "name": "Hedges",
+      "description": "Open, close, list, and review hedges.\n\n## Lifecycle\n\nOpening and closing are asynchronous: you submit an order and it's filled shortly after, so you poll for the result. There are no webhooks yet.\n\n1. **Quote** (optional) - `POST /quotes` returns an indicative price and full cost breakdown. Quotes are not binding and not persisted; opening re-prices against the live rate.\n2. **Open** - `POST /hedges` returns `status: \"submitted\"` with an `order_tx_hash` and a `hedge_id`. The position is not live yet.\n3. **Fill** - poll `GET /hedges/{id}` until `status` is `filled` (with a `fill_tx_hash`). This usually takes a few seconds.\n4. **Monitor** - `GET /positions` shows the live position (mark price, gross and net P&L, accrued carry). `GET /account` shows aggregate balance, margin, exposure, and unrealized P&L.\n5. **Close** - `POST /hedges/close` closes a (market, side); it fills the same asynchronous way, and `GET /positions` returns to flat once drained.\n6. **Review** - `GET /hedges/history` lists closed hedges with realized P&L, carry, and fees.\n\nEach hedge carries a `maturity_at`, its settlement date derived from the tenor. Status values: `submitting`, `submitted`, `filled`, `failed`, `closed`.\n\n**One open hedge per market + side.** You hold at most one open hedge on a given market and side. Opening a second on the same market+side returns `409 hedge_exists`. To grow a position, add to the existing hedge with `POST /hedges/{id}/add` (or `POST /hedges/add` by market + side): the added notional nets into the same position at a size-weighted blended rate and inherits the original `maturity_at`. To change the maturity, settle the current hedge and open a new one.\n\n## Idempotency\n\nOpening and closing are state-changing, so make them safe to retry with an `Idempotency-Key` header (any unique string, such as a UUID or your own deal id):\n\n```\nIdempotency-Key: 9f1c2e7a-...\n```\n\nRetrying with the same key and the same body returns the original result instead of acting twice. Reusing a key with a different body returns `409 idempotency_key_reuse`. A key whose request is still in flight returns `409 idempotency_in_flight`. Keys are scoped per environment, so sandbox and production never collide.\n"
+    }
+  ],
+  "x-tagGroups": [
+    {
+      "name": "Guides",
+      "tags": [
+        "Authentication",
+        "Sandbox",
+        "Errors"
+      ]
+    },
+    {
+      "name": "API reference",
+      "tags": [
+        "Market data",
+        "Account",
+        "Quotes",
+        "Hedges"
+      ]
+    }
+  ],
+  "paths": {
+    "/markets": {
+      "get": {
+        "tags": [
+          "Market data"
+        ],
+        "summary": "List Available Markets",
+        "description": "Returns the markets available to you, each with its current status, rate, capacity per side, and daily carry rate.\n\n`available_capacity_usd` is the most you can open right now on each side - the lower of real market headroom and your per-hedge limit. `net_rate_daily_pct` is the daily carry rate per side.",
+        "operationId": "get_markets_api_v2_partners_markets_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Available markets with status, price, capacity, and net rate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_List_Market__"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "market": "USDTNGN",
+                      "status": "open",
+                      "price": 1620.5,
+                      "available_capacity_usd": {
+                        "buy": 250000.0,
+                        "sell": 250000.0
+                      },
+                      "net_rate_daily_pct": {
+                        "buy": 0.05,
+                        "sell": -0.01
+                      }
+                    }
+                  ],
+                  "error": null,
+                  "meta": {
+                    "allowed_markets": [
+                      "USDTNGN"
+                    ],
+                    "source": "onchain"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_credentials, invalid_api_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "insufficient_scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "onchain_read_failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "price_unavailable, service_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/prices": {
+      "get": {
+        "tags": [
+          "Market data"
+        ],
+        "summary": "Current Prices",
+        "description": "Current prices for one or more pairs.",
+        "operationId": "get_prices_api_v2_partners_prices_get",
+        "parameters": [
+          {
+            "name": "symbols",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Comma-separated pairs, e.g. USDTNGN,USDTARS",
+              "title": "Symbols"
+            },
+            "description": "Comma-separated pairs, e.g. USDTNGN,USDTARS",
+            "example": "USDTNGN"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Dict_str__Union_PricePoint__NoneType___"
+                },
+                "example": {
+                  "data": {
+                    "USDTNGN": {
+                      "pair": "USDTNGN",
+                      "price": 1620.5,
+                      "timestamp": "2026-08-08T12:00:00Z"
+                    }
+                  },
+                  "error": null,
+                  "meta": {
+                    "allowed_markets": [
+                      "USDTNGN"
+                    ],
+                    "rejected": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_credentials, invalid_api_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "insufficient_scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Account Summary",
+        "description": "Returns your account summary: free balance, margin in use, total open exposure, unrealized P&L, and number of open positions. `balance_usdc` is your free, spendable balance; margin locked in open positions is counted separately.",
+        "operationId": "get_account_api_v2_partners_account_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Account_"
+                },
+                "example": {
+                  "data": {
+                    "account_address": "0x1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9012",
+                    "balance_usdc": 44920.0,
+                    "margin_used_usdc": 5000.0,
+                    "exposure_usd": 100000.0,
+                    "unrealized_pnl_usd": -35.9,
+                    "open_positions": 1,
+                    "max_exposure_usd": 250000.0,
+                    "available_exposure_usd": 150000.0
+                  },
+                  "error": null,
+                  "meta": {
+                    "source": "onchain"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_credentials, invalid_api_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "insufficient_scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "onchain_read_failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/positions": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Open Positions",
+        "description": "Returns your open positions, aggregated per side (one line each for buy and sell). Each line shows entry and mark price, gross P&L (price only), accrued carry, net P&L (price plus carry), the fee to close, and net margin - what you'd reclaim if you closed now.",
+        "operationId": "get_positions_api_v2_partners_positions_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_List_Position__"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "market": "USDTNGN",
+                      "side": "sell",
+                      "size_usd": 100000.0,
+                      "collateral_usdc": 5000.0,
+                      "entry_price": 1619.8,
+                      "mark_price": 1622.0,
+                      "gross_pnl_usd": -135.9,
+                      "accrued_carry_usd": 100.0,
+                      "net_pnl_usd": -35.9,
+                      "closing_fee_usd": 40.0,
+                      "net_margin_usd": 4924.1,
+                      "maturity_at": "2026-08-15T00:00:00Z"
+                    }
+                  ],
+                  "error": null,
+                  "meta": {
+                    "source": "onchain"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_credentials, invalid_api_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "insufficient_scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "onchain_read_failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/quotes": {
+      "post": {
+        "tags": [
+          "Quotes"
+        ],
+        "summary": "Request a Quote",
+        "description": "Returns an indicative price and full cost breakdown for a hedge. Specify the market, side, size, and tenor; the response covers execution price, carry (daily and over the tenor), and the upfront cost - required margin plus platform fee. Tenor must be 1, 3, or 7 days. Nothing is opened or persisted.",
+        "operationId": "create_quote_api_v2_partners_quotes_post",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteRequest"
+              },
+              "example": {
+                "market": "USDTNGN",
+                "side": "sell",
+                "notional_usd": 100000,
+                "tenor_days": 7
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Quote_"
+                },
+                "example": {
+                  "data": {
+                    "market": "USDTNGN",
+                    "side": "sell",
+                    "notional_usd": 100000,
+                    "tenor_days": 7,
+                    "maturity": "2026-08-15T00:00:00Z",
+                    "pricing": {
+                      "market_price": 1620.5,
+                      "execution_price": 1619.8,
+                      "price_impact_usd": -43.2
+                    },
+                    "carry": {
+                      "daily_usdc": 50.0,
+                      "daily_rate_pct": 0.05,
+                      "total_usdc": 350.0,
+                      "total_rate_pct": 0.35
+                    },
+                    "upfront": {
+                      "required_margin_usdc": 5000.0,
+                      "platform_fee_usdc": 80.0,
+                      "total_upfront_usdc": 5080.0
+                    }
+                  },
+                  "error": null,
+                  "meta": {
+                    "source": "onchain"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_credentials, invalid_api_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "insufficient_scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_error, market_not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "quote_failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "price_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hedges": {
+      "post": {
+        "tags": [
+          "Hedges"
+        ],
+        "summary": "Open a Hedge",
+        "description": "Opens a hedge for the given market, side, size, and tenor. Returns immediately with status `submitted`, an `order_tx_hash`, and a `hedge_id`; it's filled shortly after, so poll `GET /hedges/{id}` for the fill. Pass a unique `Idempotency-Key` to make retries safe, and (for API keys) a `client_reference` to tag the hedge with your own id.\n\nRestriction: **one open hedge per market + side per account.** If you already have an open hedge on that market and side, this returns `409 hedge_exists` - use `POST /hedges/{id}/add` to increase it (keeps the original maturity), or settle it first. A different maturity on the same market+side requires settling the current hedge first.",
+        "operationId": "open_hedge_api_v2_partners_hedges_post",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenHedgeRequest"
+              },
+              "example": {
+                "market": "USDTNGN",
+                "side": "sell",
+                "notional_usd": 100000,
+                "tenor_days": 7,
+                "client_reference": "deal-4821"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_HedgeOpenResult_"
+                },
+                "example": {
+                  "data": {
+                    "status": "submitted",
+                    "order_tx_hash": "0x9c1e4f2a7b8d3e6c5a0f1b2d4e6a8c0f2b4d6e8a1c3f5b7d9e0a2c4f6b8d0e2a",
+                    "hedge_id": "hdg_3f9a2c7e5b1d",
+                    "client_reference": "deal-4821",
+                    "collateral_usdc": 5080.0,
+                    "maturity_at": "2026-08-15T00:00:00Z",
+                    "quote": {
+                      "market": "USDTNGN",
+                      "side": "sell",
+                      "notional_usd": 100000,
+                      "tenor_days": 7,
+                      "maturity": "2026-08-15T00:00:00Z",
+                      "pricing": {
+                        "market_price": 1620.5,
+                        "execution_price": 1619.8,
+                        "price_impact_usd": -43.2
+                      },
+                      "carry": {
+                        "daily_usdc": 50.0,
+                        "daily_rate_pct": 0.05,
+                        "total_usdc": 350.0,
+                        "total_rate_pct": 0.35
+                      },
+                      "upfront": {
+                        "required_margin_usdc": 5000.0,
+                        "platform_fee_usdc": 80.0,
+                        "total_upfront_usdc": 5080.0
+                      }
+                    }
+                  },
+                  "error": null,
+                  "meta": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_credentials, invalid_api_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "insufficient_scope, account_forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_error, market_not_allowed, exposure_exceeded, insufficient_collateral, account_not_configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "hedge_exists, idempotency_in_flight, idempotency_key_reuse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "execution_failed, quote_failed, onchain_read_failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "price_unavailable, executor_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Hedges"
+        ],
+        "summary": "List Hedges",
+        "description": "Lists your hedges, newest first. Filter with `?status=` and `?client_reference=`.",
+        "operationId": "list_hedges_endpoint_api_v2_partners_hedges_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by status: submitting, submitted, filled, failed, or closed.",
+              "title": "Status"
+            },
+            "description": "Filter by status: submitting, submitted, filled, failed, or closed."
+          },
+          {
+            "name": "client_reference",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by your own deal id",
+              "title": "Client Reference"
+            },
+            "description": "Filter by your own deal id"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "exclusiveMinimum": 0,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_List_Hedge__"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "id": "hdg_3f9a2c7e5b1d",
+                      "client_reference": "deal-4821",
+                      "market": "USDTNGN",
+                      "side": "sell",
+                      "notional_usd": 100000.0,
+                      "tenor_days": 7,
+                      "status": "filled",
+                      "order_tx_hash": "0x9c1e4f2a7b8d3e6c5a0f1b2d4e6a8c0f2b4d6e8a1c3f5b7d9e0a2c4f6b8d0e2a",
+                      "fill_tx_hash": "0x4b2f6d8a0c2e4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a",
+                      "struck_rate": 1619.8,
+                      "units": 61.74,
+                      "order_key": "0x7d3a1c5e9b2f4a6c8e0d2b4f6a8c0e2d4b6f8a0c2e4d6b8f0a2c4e6d8b0f2a4c",
+                      "opened_at": "2026-08-08T12:00:00Z",
+                      "filled_at": "2026-08-08T12:00:06Z",
+                      "maturity_at": "2026-08-15T00:00:00Z"
+                    }
+                  ],
+                  "error": null,
+                  "meta": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_credentials, invalid_api_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "insufficient_scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hedges/close": {
+      "post": {
+        "tags": [
+          "Hedges"
+        ],
+        "summary": "Close a Hedge",
+        "description": "Fully closes your open position on a market and side. Returns `submitted` with an `order_tx_hash`; it's filled shortly after, and `GET /positions` returns to flat once it drains. Pass an `Idempotency-Key` to make retries safe.",
+        "operationId": "close_hedge_api_v2_partners_hedges_close_post",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseHedgeRequest"
+              },
+              "example": {
+                "market": "USDTNGN",
+                "side": "sell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_HedgeCloseResult_"
+                },
+                "example": {
+                  "data": {
+                    "status": "submitted",
+                    "order_tx_hash": "0x9c1e4f2a7b8d3e6c5a0f1b2d4e6a8c0f2b4d6e8a1c3f5b7d9e0a2c4f6b8d0e2a",
+                    "market": "USDTNGN",
+                    "side": "sell"
+                  },
+                  "error": null,
+                  "meta": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_credentials, invalid_api_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "insufficient_scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_error, market_not_allowed, account_not_configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "idempotency_in_flight, idempotency_key_reuse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "execution_failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable, executor_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hedges/add": {
+      "post": {
+        "tags": [
+          "Hedges"
+        ],
+        "summary": "Add to a Hedge",
+        "description": "Increases your existing open hedge on a market+side by adding notional, **keeping the same maturity** - the convenience form for the desk, which knows the market and side but not the hedge id. Resolves the open hedge server-side. Returns `404 no_open_hedge` if you don't have one on that side (open one instead). Pass an `Idempotency-Key` to make retries safe.",
+        "operationId": "add_to_hedge_by_side_api_v2_partners_hedges_add_post",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddBySideRequest"
+              },
+              "example": {
+                "market": "USDTNGN",
+                "side": "sell",
+                "additional_notional_usd": 50000
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_HedgeAddResult_"
+                },
+                "example": {
+                  "data": {
+                    "status": "submitted",
+                    "order_tx_hash": "0x9c1e4f2a7b8d3e6c5a0f1b2d4e6a8c0f2b4d6e8a1c3f5b7d9e0a2c4f6b8d0e2a",
+                    "hedge_id": "hdg_3f9a2c7e5b1d",
+                    "market": "USDTNGN",
+                    "side": "sell",
+                    "additional_notional_usd": 50000.0,
+                    "collateral_usdc": 2540.0,
+                    "new_notional_usd": 150000.0,
+                    "maturity_at": "2026-08-15T00:00:00Z"
+                  },
+                  "error": null,
+                  "meta": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_credentials, invalid_api_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "insufficient_scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_error, market_not_allowed, exposure_exceeded, insufficient_collateral, account_not_configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no_open_hedge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "idempotency_in_flight, idempotency_key_reuse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "execution_failed, quote_failed, onchain_read_failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "price_unavailable, executor_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hedges/decrease": {
+      "post": {
+        "tags": [
+          "Hedges"
+        ],
+        "summary": "Reduce a Hedge",
+        "description": "Partially reduce your open hedge on a market and side by removing notional, keeping the same maturity - the mirror of `/hedges/add`. The reduction is proportional, so the margin backing the position scales down with it; if the reduction covers roughly the whole position, it closes fully. Returns `submitted` with an `order_tx_hash`; the reduction fills shortly after. Returns `404 no_open_hedge` if you have no open hedge on that side. Pass an `Idempotency-Key` to make retries safe.",
+        "operationId": "decrease_hedge_by_side_api_v2_partners_hedges_decrease_post",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecreaseBySideRequest"
+              },
+              "example": {
+                "market": "USDTNGN",
+                "side": "sell",
+                "reduce_notional_usd": 50000
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_HedgeDecreaseResult_"
+                },
+                "example": {
+                  "data": {
+                    "status": "submitted",
+                    "order_tx_hash": "0x9c1e4f2a7b8d3e6c5a0f1b2d4e6a8c0f2b4d6e8a1c3f5b7d9e0a2c4f6b8d0e2a",
+                    "hedge_id": "hdg_3f9a2c7e5b1d",
+                    "market": "USDTNGN",
+                    "side": "sell",
+                    "reduced_notional_usd": 50000.0,
+                    "new_notional_usd": 50000.0,
+                    "maturity_at": "2026-08-15T00:00:00Z"
+                  },
+                  "error": null,
+                  "meta": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_credentials, invalid_api_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "insufficient_scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_error, market_not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no_open_hedge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "idempotency_in_flight, idempotency_key_reuse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "execution_failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "executor_unavailable, service_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hedges/history": {
+      "get": {
+        "tags": [
+          "Hedges"
+        ],
+        "summary": "Closed Hedge History",
+        "description": "Returns your closed hedges, newest first, with realized P&L, carry, and fees. Each record covers the full open-to-close lifecycle: entry and exit price, gross and net realized P&L, carry, and fees.",
+        "operationId": "hedge_history_api_v2_partners_hedges_history_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_List_HistoryItem__"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "market": "USDTNGN",
+                      "side": "sell",
+                      "size_usd": 100000.0,
+                      "collateral_usdc": 5000.0,
+                      "entry_price": 1619.8,
+                      "exit_price": 1631.2,
+                      "opened_at": "2026-08-08T12:00:00Z",
+                      "closed_at": "2026-08-15T00:00:00Z",
+                      "exit_type": "closed",
+                      "gross_pnl_usd": 703.0,
+                      "net_pnl_usd": 273.0,
+                      "carry_usd": -350.0,
+                      "fees_usd": 80.0
+                    }
+                  ],
+                  "error": null,
+                  "meta": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_credentials, invalid_api_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "insufficient_scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hedges/{hedge_id}": {
+      "get": {
+        "tags": [
+          "Hedges"
+        ],
+        "summary": "Get a Hedge",
+        "description": "Returns a single hedge by its id. Use this to poll for the fill after opening. Returns `404 hedge_not_found` if the id isn't one of yours.",
+        "operationId": "get_hedge_endpoint_api_v2_partners_hedges__hedge_id__get",
+        "parameters": [
+          {
+            "name": "hedge_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Hedge Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Hedge_"
+                },
+                "example": {
+                  "data": {
+                    "id": "hdg_3f9a2c7e5b1d",
+                    "client_reference": "deal-4821",
+                    "market": "USDTNGN",
+                    "side": "sell",
+                    "notional_usd": 100000.0,
+                    "tenor_days": 7,
+                    "status": "filled",
+                    "order_tx_hash": "0x9c1e4f2a7b8d3e6c5a0f1b2d4e6a8c0f2b4d6e8a1c3f5b7d9e0a2c4f6b8d0e2a",
+                    "fill_tx_hash": "0x4b2f6d8a0c2e4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a",
+                    "struck_rate": 1619.8,
+                    "units": 61.74,
+                    "order_key": "0x7d3a1c5e9b2f4a6c8e0d2b4f6a8c0e2d4b6f8a0c2e4d6b8f0a2c4e6d8b0f2a4c",
+                    "opened_at": "2026-08-08T12:00:00Z",
+                    "filled_at": "2026-08-08T12:00:06Z",
+                    "maturity_at": "2026-08-15T00:00:00Z"
+                  },
+                  "error": null,
+                  "meta": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "missing_credentials, invalid_api_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "insufficient_scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "hedge_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Account": {
+        "properties": {
+          "account_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Address",
+            "description": "Your account address (null until your wallet is linked)."
+          },
+          "balance_usdc": {
+            "type": "number",
+            "title": "Balance Usdc",
+            "description": "Free/spendable USDC (excludes locked margin and unrealized P&L)."
+          },
+          "margin_used_usdc": {
+            "type": "number",
+            "title": "Margin Used Usdc",
+            "description": "Collateral locked across open positions."
+          },
+          "exposure_usd": {
+            "type": "number",
+            "title": "Exposure Usd",
+            "description": "Total open notional."
+          },
+          "unrealized_pnl_usd": {
+            "type": "number",
+            "title": "Unrealized Pnl Usd",
+            "description": "Net mark-to-market across open positions (price P&L + accrued carry)."
+          },
+          "open_positions": {
+            "type": "integer",
+            "title": "Open Positions",
+            "description": "Number of open positions."
+          },
+          "max_exposure_usd": {
+            "type": "number",
+            "title": "Max Exposure Usd",
+            "description": "Your maximum allowed total open notional (aggregate exposure cap)."
+          },
+          "available_exposure_usd": {
+            "type": "number",
+            "title": "Available Exposure Usd",
+            "description": "Remaining exposure you can open now = max_exposure_usd \u2212 exposure_usd."
+          }
+        },
+        "type": "object",
+        "required": [
+          "balance_usdc",
+          "margin_used_usdc",
+          "exposure_usd",
+          "unrealized_pnl_usd",
+          "open_positions",
+          "max_exposure_usd",
+          "available_exposure_usd"
+        ],
+        "title": "Account"
+      },
+      "AddBySideRequest": {
+        "properties": {
+          "market": {
+            "type": "string",
+            "title": "Market",
+            "description": "e.g. USDTNGN",
+            "default": "USDTNGN"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side",
+            "description": "buy | sell \u2014 the side of the open hedge to add to"
+          },
+          "additional_notional_usd": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Additional Notional Usd",
+            "description": "Notional to add to the existing hedge."
+          }
+        },
+        "type": "object",
+        "required": [
+          "side",
+          "additional_notional_usd"
+        ],
+        "title": "AddBySideRequest"
+      },
+      "CloseHedgeRequest": {
+        "properties": {
+          "market": {
+            "type": "string",
+            "title": "Market",
+            "default": "USDTNGN"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side",
+            "description": "buy | sell - the side of the position to close"
+          }
+        },
+        "type": "object",
+        "required": [
+          "side"
+        ],
+        "title": "CloseHedgeRequest"
+      },
+      "DecreaseBySideRequest": {
+        "properties": {
+          "market": {
+            "type": "string",
+            "title": "Market",
+            "description": "e.g. USDTNGN",
+            "default": "USDTNGN"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side",
+            "description": "buy | sell \u2014 the side of the open hedge to reduce"
+          },
+          "reduce_notional_usd": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Reduce Notional Usd",
+            "description": "Notional to remove from the open hedge."
+          }
+        },
+        "type": "object",
+        "required": [
+          "side",
+          "reduce_notional_usd"
+        ],
+        "title": "DecreaseBySideRequest"
+      },
+      "Envelope_Account_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Account"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[Account]"
+      },
+      "Envelope_Dict_str__Union_PricePoint__NoneType___": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PricePoint"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[Dict[str, Union[PricePoint, NoneType]]]"
+      },
+      "Envelope_HedgeAddResult_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HedgeAddResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[HedgeAddResult]"
+      },
+      "Envelope_HedgeCloseResult_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HedgeCloseResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[HedgeCloseResult]"
+      },
+      "Envelope_HedgeDecreaseResult_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HedgeDecreaseResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[HedgeDecreaseResult]"
+      },
+      "Envelope_HedgeOpenResult_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HedgeOpenResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[HedgeOpenResult]"
+      },
+      "Envelope_Hedge_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Hedge"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[Hedge]"
+      },
+      "Envelope_List_Hedge__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Hedge"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[List[Hedge]]"
+      },
+      "Envelope_List_HistoryItem__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HistoryItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[List[HistoryItem]]"
+      },
+      "Envelope_List_Market__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Market"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[List[Market]]"
+      },
+      "Envelope_List_Position__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Position"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[List[Position]]"
+      },
+      "Envelope_Quote_": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Quote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "title": "Envelope[Quote]"
+      },
+      "ErrorObject": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "Machine-readable error code, e.g. exposure_exceeded."
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Human-readable explanation."
+          },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details",
+            "description": "Optional structured context (e.g. field errors, limits)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorObject"
+      },
+      "Hedge": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "client_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Reference"
+          },
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side"
+          },
+          "notional_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notional Usd"
+          },
+          "tenor_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenor Days"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "submitting | submitted | filled | failed | closed."
+          },
+          "order_tx_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Tx Hash",
+            "description": "Create-order transaction."
+          },
+          "fill_tx_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Tx Hash",
+            "description": "Fill transaction (null until filled)."
+          },
+          "struck_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Struck Rate",
+            "description": "This hedge's own struck (fill) rate, captured at fill. Null until filled."
+          },
+          "units": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units",
+            "description": "Token units this hedge controls = filled notional / struck_rate. Null until filled."
+          },
+          "order_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Key",
+            "description": "Internal order reference for this hedge's on-chain fill. Null until captured."
+          },
+          "opened_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opened At"
+          },
+          "filled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filled At",
+            "description": "When the hedge filled (null until filled)."
+          },
+          "maturity_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maturity At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "market",
+          "side",
+          "status"
+        ],
+        "title": "Hedge"
+      },
+      "HedgeAddResult": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "`submitted` - the top-up is filled shortly after; poll GET /hedges/{id}."
+          },
+          "order_tx_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Tx Hash",
+            "description": "The increase-order transaction. The fill lands later."
+          },
+          "hedge_id": {
+            "type": "string",
+            "title": "Hedge Id",
+            "description": "The hedge that was increased (unchanged - the top-up nets into it)."
+          },
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side",
+            "description": "buy (long) or sell (short)."
+          },
+          "additional_notional_usd": {
+            "type": "number",
+            "title": "Additional Notional Usd",
+            "description": "Notional added by this top-up."
+          },
+          "collateral_usdc": {
+            "type": "number",
+            "title": "Collateral Usdc",
+            "description": "Extra locked for the added notional (margin + open fee)."
+          },
+          "new_notional_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Notional Usd",
+            "description": "The hedge's total notional after the add (null if the stored total couldn't be read back)."
+          },
+          "maturity_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maturity At",
+            "description": "Settlement date (ISO-8601), unchanged - the top-up inherits the original maturity."
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "hedge_id",
+          "market",
+          "side",
+          "additional_notional_usd",
+          "collateral_usdc"
+        ],
+        "title": "HedgeAddResult"
+      },
+      "HedgeCloseResult": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "`submitted` - the close is filled shortly after."
+          },
+          "order_tx_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Tx Hash",
+            "description": "The close (decrease) order transaction."
+          },
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "market",
+          "side"
+        ],
+        "title": "HedgeCloseResult"
+      },
+      "HedgeDecreaseResult": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "`submitted` - the reduction is filled shortly after; poll GET /hedges/{id}."
+          },
+          "order_tx_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Tx Hash",
+            "description": "The decrease-order transaction. The fill lands later."
+          },
+          "hedge_id": {
+            "type": "string",
+            "title": "Hedge Id",
+            "description": "The hedge that was reduced (unchanged - the reduction nets out of it)."
+          },
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side",
+            "description": "buy (long) or sell (short)."
+          },
+          "reduced_notional_usd": {
+            "type": "number",
+            "title": "Reduced Notional Usd",
+            "description": "Notional removed by this reduction."
+          },
+          "new_notional_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Notional Usd",
+            "description": "The hedge's total notional after the reduction (null if the stored total couldn't be read back). If the reduction covers ~the whole position, the hedge closes fully."
+          },
+          "maturity_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maturity At",
+            "description": "Settlement date (ISO-8601), unchanged - the reduction inherits the original maturity."
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "hedge_id",
+          "market",
+          "side",
+          "reduced_notional_usd"
+        ],
+        "title": "HedgeDecreaseResult"
+      },
+      "HedgeOpenResult": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "`submitted` - the hedge is filled shortly after; poll GET /hedges/{id}."
+          },
+          "order_tx_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Tx Hash",
+            "description": "The create-order transaction. The fill lands later as fill_tx_hash."
+          },
+          "hedge_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hedge Id",
+            "description": "Identifier to poll / reconcile this hedge."
+          },
+          "client_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Reference",
+            "description": "Your own deal id, echoed back."
+          },
+          "collateral_usdc": {
+            "type": "number",
+            "title": "Collateral Usdc",
+            "description": "Total locked at open (margin + platform fee)."
+          },
+          "maturity_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maturity At",
+            "description": "Settlement date (ISO-8601)."
+          },
+          "quote": {
+            "$ref": "#/components/schemas/Quote",
+            "description": "Agreed terms at open (pre-fill): pricing, carry, upfront."
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "collateral_usdc",
+          "quote"
+        ],
+        "title": "HedgeOpenResult"
+      },
+      "HistoryItem": {
+        "properties": {
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side"
+          },
+          "size_usd": {
+            "type": "number",
+            "title": "Size Usd"
+          },
+          "collateral_usdc": {
+            "type": "number",
+            "title": "Collateral Usdc"
+          },
+          "entry_price": {
+            "type": "number",
+            "title": "Entry Price"
+          },
+          "exit_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Price"
+          },
+          "opened_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opened At"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "exit_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Type",
+            "description": "closed | liquidated | take_profit | stop_loss | partial_close."
+          },
+          "gross_pnl_usd": {
+            "type": "number",
+            "title": "Gross Pnl Usd",
+            "description": "Realized price P&L, before carry/fees."
+          },
+          "net_pnl_usd": {
+            "type": "number",
+            "title": "Net Pnl Usd",
+            "description": "Realized P&L net of carry and fees."
+          },
+          "carry_usd": {
+            "type": "number",
+            "title": "Carry Usd",
+            "description": "Net carry over the hold, signed (+ earned / \u2212 paid)."
+          },
+          "fees_usd": {
+            "type": "number",
+            "title": "Fees Usd",
+            "description": "Total fees paid."
+          }
+        },
+        "type": "object",
+        "required": [
+          "market",
+          "side",
+          "size_usd",
+          "collateral_usdc",
+          "entry_price",
+          "gross_pnl_usd",
+          "net_pnl_usd",
+          "carry_usd",
+          "fees_usd"
+        ],
+        "title": "HistoryItem"
+      },
+      "Market": {
+        "properties": {
+          "market": {
+            "type": "string",
+            "title": "Market",
+            "description": "Market pair, e.g. USDTNGN."
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "`open` or `disabled`."
+          },
+          "price": {
+            "type": "number",
+            "title": "Price",
+            "description": "Current indicative mid rate (executable price comes from /quotes)."
+          },
+          "available_capacity_usd": {
+            "$ref": "#/components/schemas/SideValues",
+            "description": "Indicative max notional per side: the lower of real market headroom and your aggregate exposure cap. For precise remaining headroom (net of open exposure), see /account available_exposure_usd."
+          },
+          "net_rate_daily_pct": {
+            "$ref": "#/components/schemas/SideValues",
+            "description": "Current daily carry rate per side, signed: + = you pay, \u2212 = you earn."
+          }
+        },
+        "type": "object",
+        "required": [
+          "market",
+          "status",
+          "price",
+          "available_capacity_usd",
+          "net_rate_daily_pct"
+        ],
+        "title": "Market"
+      },
+      "OpenHedgeRequest": {
+        "properties": {
+          "market": {
+            "type": "string",
+            "title": "Market",
+            "description": "e.g. USDTNGN"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side",
+            "description": "buy | sell"
+          },
+          "notional_usd": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Notional Usd"
+          },
+          "tenor_days": {
+            "type": "integer",
+            "enum": [
+              1,
+              3,
+              7
+            ],
+            "title": "Tenor Days",
+            "description": "Settlement tenor in days. Allowed: 1, 3, or 7."
+          },
+          "client_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Reference",
+            "description": "Your own deal id, echoed back on reads. Required for API-key (server) callers."
+          }
+        },
+        "type": "object",
+        "required": [
+          "market",
+          "side",
+          "notional_usd",
+          "tenor_days"
+        ],
+        "title": "OpenHedgeRequest"
+      },
+      "Position": {
+        "properties": {
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side",
+            "description": "buy (long) or sell (short)."
+          },
+          "size_usd": {
+            "type": "number",
+            "title": "Size Usd",
+            "description": "Position notional."
+          },
+          "collateral_usdc": {
+            "type": "number",
+            "title": "Collateral Usdc",
+            "description": "Margin posted."
+          },
+          "entry_price": {
+            "type": "number",
+            "title": "Entry Price"
+          },
+          "mark_price": {
+            "type": "number",
+            "title": "Mark Price",
+            "description": "Current price."
+          },
+          "gross_pnl_usd": {
+            "type": "number",
+            "title": "Gross Pnl Usd",
+            "description": "Price P&L, before carry (mark-to-market)."
+          },
+          "accrued_carry_usd": {
+            "type": "number",
+            "title": "Accrued Carry Usd",
+            "description": "Carry accrued since open, signed (+ earned / \u2212 paid)."
+          },
+          "net_pnl_usd": {
+            "type": "number",
+            "title": "Net Pnl Usd",
+            "description": "Net of carry = gross P&L + accrued carry."
+          },
+          "closing_fee_usd": {
+            "type": "number",
+            "title": "Closing Fee Usd",
+            "description": "Platform fee to exit the full size."
+          },
+          "net_margin_usd": {
+            "type": "number",
+            "title": "Net Margin Usd",
+            "description": "Reclaimable if closed now = margin + net P&L \u2212 closing fee."
+          },
+          "maturity_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maturity At",
+            "description": "Settlement date (ISO-8601)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "market",
+          "side",
+          "size_usd",
+          "collateral_usdc",
+          "entry_price",
+          "mark_price",
+          "gross_pnl_usd",
+          "accrued_carry_usd",
+          "net_pnl_usd",
+          "closing_fee_usd",
+          "net_margin_usd"
+        ],
+        "title": "Position"
+      },
+      "PricePoint": {
+        "properties": {
+          "pair": {
+            "type": "string",
+            "title": "Pair",
+            "description": "Market pair."
+          },
+          "price": {
+            "type": "number",
+            "title": "Price",
+            "description": "Current mid rate."
+          },
+          "timestamp": {
+            "type": "string",
+            "title": "Timestamp",
+            "description": "ISO-8601 time the price was sourced."
+          }
+        },
+        "type": "object",
+        "required": [
+          "pair",
+          "price",
+          "timestamp"
+        ],
+        "title": "PricePoint"
+      },
+      "Quote": {
+        "properties": {
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side"
+          },
+          "notional_usd": {
+            "type": "number",
+            "title": "Notional Usd"
+          },
+          "tenor_days": {
+            "type": "integer",
+            "title": "Tenor Days"
+          },
+          "maturity": {
+            "type": "string",
+            "title": "Maturity",
+            "description": "Settlement date (ISO-8601)."
+          },
+          "pricing": {
+            "$ref": "#/components/schemas/QuotePricing"
+          },
+          "carry": {
+            "$ref": "#/components/schemas/QuoteCarry"
+          },
+          "upfront": {
+            "$ref": "#/components/schemas/QuoteUpfront"
+          }
+        },
+        "type": "object",
+        "required": [
+          "market",
+          "side",
+          "notional_usd",
+          "tenor_days",
+          "maturity",
+          "pricing",
+          "carry",
+          "upfront"
+        ],
+        "title": "Quote"
+      },
+      "QuoteCarry": {
+        "properties": {
+          "daily_usdc": {
+            "type": "number",
+            "title": "Daily Usdc",
+            "description": "Net daily carry in USDC at the quoted rate, signed (+ = you pay)."
+          },
+          "daily_rate_pct": {
+            "type": "number",
+            "title": "Daily Rate Pct",
+            "description": "Net daily carry as % of notional, signed."
+          },
+          "total_usdc": {
+            "type": "number",
+            "title": "Total Usdc",
+            "description": "Carry over the full tenor (daily \u00d7 tenor_days)."
+          },
+          "total_rate_pct": {
+            "type": "number",
+            "title": "Total Rate Pct",
+            "description": "Carry over the tenor as % of notional."
+          }
+        },
+        "type": "object",
+        "required": [
+          "daily_usdc",
+          "daily_rate_pct",
+          "total_usdc",
+          "total_rate_pct"
+        ],
+        "title": "QuoteCarry"
+      },
+      "QuotePricing": {
+        "properties": {
+          "market_price": {
+            "type": "number",
+            "title": "Market Price",
+            "description": "Indicative mid rate."
+          },
+          "execution_price": {
+            "type": "number",
+            "title": "Execution Price",
+            "description": "Price including impact (what the hedge would open at)."
+          },
+          "price_impact_usd": {
+            "type": "number",
+            "title": "Price Impact Usd",
+            "description": "Price-impact cost, signed (\u2212 = cost to you)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "market_price",
+          "execution_price",
+          "price_impact_usd"
+        ],
+        "title": "QuotePricing"
+      },
+      "QuoteRequest": {
+        "properties": {
+          "market": {
+            "type": "string",
+            "title": "Market",
+            "description": "e.g. USDTNGN"
+          },
+          "side": {
+            "type": "string",
+            "title": "Side",
+            "description": "buy | sell"
+          },
+          "notional_usd": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Notional Usd"
+          },
+          "tenor_days": {
+            "type": "integer",
+            "enum": [
+              1,
+              3,
+              7
+            ],
+            "title": "Tenor Days",
+            "description": "Settlement tenor in days. Allowed: 1, 3, or 7."
+          }
+        },
+        "type": "object",
+        "required": [
+          "market",
+          "side",
+          "notional_usd",
+          "tenor_days"
+        ],
+        "title": "QuoteRequest"
+      },
+      "QuoteUpfront": {
+        "properties": {
+          "required_margin_usdc": {
+            "type": "number",
+            "title": "Required Margin Usdc",
+            "description": "Margin required to open the hedge."
+          },
+          "platform_fee_usdc": {
+            "type": "number",
+            "title": "Platform Fee Usdc",
+            "description": "Open + close platform fee, both reserved at open."
+          },
+          "total_upfront_usdc": {
+            "type": "number",
+            "title": "Total Upfront Usdc",
+            "description": "Total locked at open = margin + platform fee."
+          }
+        },
+        "type": "object",
+        "required": [
+          "required_margin_usdc",
+          "platform_fee_usdc",
+          "total_upfront_usdc"
+        ],
+        "title": "QuoteUpfront"
+      },
+      "SideValues": {
+        "properties": {
+          "buy": {
+            "type": "number",
+            "title": "Buy",
+            "description": "Value for a buy (long) position."
+          },
+          "sell": {
+            "type": "number",
+            "title": "Sell",
+            "description": "Value for a sell (short) position."
+          }
+        },
+        "type": "object",
+        "required": [
+          "buy",
+          "sell"
+        ],
+        "title": "SideValues",
+        "description": "A value split by position side."
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "null"
+          },
+          "error": {
+            "$ref": "#/components/schemas/ErrorObject"
+          },
+          "meta": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "data",
+          "error",
+          "meta"
+        ]
+      }
+    },
+    "securitySchemes": {
+      "ApiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Partner API key: `mk_live_...` (production) or `mk_test_...` (sandbox)."
+      }
+    }
+  },
+  "security": [
+    {
+      "ApiKey": []
+    }
+  ]
+}

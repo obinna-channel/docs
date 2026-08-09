@@ -1,0 +1,420 @@
+/* Match the Marks production docs typography: system sans + system mono,
+   600-weight headings with tight tracking. Sizes mirror legacy/index.html. */
+
+:root {
+  --marks-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    Helvetica, Arial, sans-serif;
+  --marks-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+}
+
+html,
+body {
+  font-family: var(--marks-sans) !important;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--marks-sans) !important;
+  letter-spacing: -0.01em;
+}
+
+/* size/weight overrides scoped to page content so UI chrome (sidebar,
+   "On this page", navbar) keeps Mintlify's own sizing */
+article h1,
+article h2,
+article h3,
+#content-area h1,
+#content-area h2,
+#content-area h3,
+.mdx-content h1,
+.mdx-content h2,
+.mdx-content h3 {
+  font-weight: 600 !important;
+}
+
+article h1,
+#content-area h1,
+.mdx-content h1 {
+  font-size: 28px !important;
+  line-height: 1.25 !important;
+}
+
+article h2,
+#content-area h2,
+.mdx-content h2 {
+  font-size: 20px !important;
+}
+
+article h3,
+#content-area h3,
+.mdx-content h3 {
+  font-size: 15.5px !important;
+}
+
+/* body prose: production is 14px / 1.65 (Mintlify defaults larger; its
+   paragraphs render as bare spans inheriting from the prose container) */
+.mdx-content.prose,
+.mdx-content {
+  font-size: 14px !important;
+  line-height: 1.65 !important;
+}
+
+.mdx-content p,
+.mdx-content li,
+.mdx-content ul,
+.mdx-content ol {
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+/* page description under the H1: production subtitle is 15px */
+#content-area header p,
+#content-area h1 + p,
+#content-area h1 + div p {
+  font-size: 15px;
+}
+
+/* tables: production is 13px cells with 11px uppercase headers */
+.mdx-content table {
+  font-size: 13px;
+}
+
+.mdx-content td {
+  font-size: 13px;
+}
+
+.mdx-content th {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* inline code: production is 12.5px */
+.mdx-content p code,
+.mdx-content li code,
+.mdx-content td code {
+  font-size: 12.5px;
+}
+
+/* navbar primary button: production buttons are 6px radius, 600 weight
+   (Mintlify default is a 12px-radius pill) */
+#navbar a span[class*="bg-primary"] {
+  border-radius: 6px !important;
+}
+
+#navbar a[href*="mailto"],
+#navbar a[href*="mailto"] * {
+  font-weight: 600;
+  color: #04222a !important;
+}
+
+/* navbar logo: production docs render the wordmark at 17px (Mintlify default 28px) */
+#navbar img[src*="logo/"] {
+  height: 17px !important;
+  width: auto !important;
+}
+
+/* structural hairlines: production draws these 1px #1F2937 (--border-soft);
+   Mintlify's navbar line is 6%-alpha black, invisible on our dark canvas */
+#sidebar {
+  border-right: 1px solid #1f2937 !important;
+}
+
+#navbar-transition,
+#navbar {
+  border-bottom-color: #1f2937 !important;
+}
+
+/* tables: production row lines #1F2937, header underline #374151
+   (Mintlify draws these on thead / tbody tr, not the cells) */
+.mdx-content tbody tr {
+  border-bottom-color: #1f2937 !important;
+}
+
+.mdx-content thead {
+  border-bottom-color: #374151 !important;
+}
+
+/* sidebar: sharper corners on item highlights (Mintlify default is 12px) */
+#navigation-items a {
+  border-radius: 4px !important;
+}
+
+/* active sidebar item: near-white text on a neutral box instead of the
+   cyan-on-cyan primary treatment (matches the production docs pattern) */
+#navigation-items a[class*="text-primary"] {
+  color: #F3F8F9 !important;
+}
+
+#navigation-items a[class*="bg-primary"] {
+  background: rgba(255, 255, 255, 0.055) !important;
+}
+
+strong {
+  font-weight: 600;
+}
+
+code,
+pre,
+kbd,
+samp,
+code span {
+  font-family: var(--marks-mono) !important;
+}
+
+pre code {
+  font-size: 12.5px;
+  line-height: 1.62;
+}
+
+/* ---------- landing page (index.mdx, mode: custom) ---------- */
+
+.mk-landing {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 76px 32px 96px;
+  font-family: var(--marks-sans);
+}
+
+.mk-hero {
+  display: flex;
+  gap: 60px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 72px;
+}
+
+.mk-hero-left {
+  max-width: 470px;
+}
+
+.mk-h1 {
+  font-size: 44px;
+  line-height: 1.12;
+  font-weight: 600;
+  color: #fffeef;
+  letter-spacing: -0.02em;
+  margin: 0 0 18px;
+}
+
+.mk-dek {
+  font-size: 15px;
+  line-height: 1.65;
+  color: #9ca3af;
+  margin: 0 0 26px;
+}
+
+.mk-actions {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+
+.mk-btn {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 6px;
+  border: 1px solid #374151;
+  color: #d1d5db;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.mk-btn:hover {
+  background: #1f2937;
+  color: #fffeef;
+}
+
+.mk-btn-primary {
+  background: #06b6d4;
+  border-color: #06b6d4;
+  color: #04222a;
+}
+
+.mk-btn-primary:hover {
+  background: #22d3ee;
+  border-color: #22d3ee;
+  color: #04222a;
+}
+
+.mk-live {
+  font-family: var(--marks-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: #6b7280;
+}
+
+.mk-live span {
+  color: #9ca3af;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  margin-left: 6px;
+}
+
+.mk-code {
+  flex: 1;
+  max-width: 545px;
+  background: #0d1117;
+  border: 1px solid #1f2937;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.mk-code-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  background: #111827;
+  border-bottom: 1px solid #1f2937;
+}
+
+.mk-method {
+  font-family: var(--marks-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #34d399;
+}
+
+.mk-path {
+  font-family: var(--marks-mono);
+  font-size: 12px;
+  color: #c9d1d9;
+}
+
+.mk-code-body {
+  margin: 0;
+  padding: 16px 18px;
+  font-family: var(--marks-mono);
+  font-size: 12px;
+  line-height: 1.62;
+  color: #c9d1d9;
+  overflow-x: auto;
+}
+
+.mk-code-body .ln {
+  white-space: pre;
+}
+
+.c-dim { color: #6b7280; }
+.c-key { color: #9ca3af; }
+.c-str { color: #a5d6ff; }
+.c-num { color: #fffeef; }
+.c-green { color: #34d399; }
+
+.mk-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 72px;
+}
+
+.mk-card {
+  display: block;
+  background: #111827;
+  border: 1px solid #1f2937;
+  border-radius: 8px;
+  padding: 22px 24px;
+  text-decoration: none;
+}
+
+.mk-card:hover {
+  border-color: #374151;
+}
+
+.mk-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.mk-card h3 {
+  font-size: 15px;
+  font-weight: 600;
+  color: #fffeef;
+  margin: 0;
+}
+
+.mk-pill {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.mk-pill-public {
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.mk-pill-beta {
+  color: #f59e0b;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.mk-card p {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #9ca3af;
+  margin: 0 0 14px;
+}
+
+.mk-link {
+  font-size: 13px;
+  font-weight: 500;
+  color: #06b6d4;
+}
+
+.mk-why {
+  max-width: 70ch;
+}
+
+.mk-why h2 {
+  font-size: 20px;
+  font-weight: 600;
+  color: #fffeef;
+  letter-spacing: -0.01em;
+  margin: 0 0 12px;
+}
+
+.mk-why p {
+  font-size: 14px;
+  line-height: 1.65;
+  color: #d1d5db;
+  margin: 0 0 14px;
+}
+
+.mk-why a {
+  color: #06b6d4;
+  text-decoration: none;
+}
+
+@media (max-width: 940px) {
+  .mk-hero {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 36px;
+  }
+  .mk-hero-left {
+    max-width: none;
+  }
+  .mk-code {
+    width: 100%;
+    max-width: none;
+  }
+  .mk-cards {
+    grid-template-columns: 1fr;
+  }
+}
