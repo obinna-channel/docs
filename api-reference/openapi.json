@@ -26,7 +26,7 @@
     },
     {
       "name": "Market data",
-      "description": "Read-only market data to size and price hedges before opening them.\n\n- `GET /markets` lists the markets available to you, with each market's status, current rate, available capacity per side, and daily carry rate.\n- `GET /prices` returns the latest mid rate for one or more pairs.\n\nPrices here are indicative mid rates for reference. The executable price for a hedge, with impact applied, comes from a quote.\n"
+      "description": "Read-only market data to size and price hedges before opening them.\n\n- `GET /markets` lists the markets available to you, with each market's status, current rate, available capacity per side, and daily carry rate.\n- `GET /prices` returns the latest mid rate for a market.\n\nPrices here are indicative mid rates for reference. The executable price for a hedge, with impact applied, comes from a quote.\n"
     },
     {
       "name": "Account",
@@ -164,7 +164,7 @@
           "Market data"
         ],
         "summary": "Current Prices",
-        "description": "Current prices for one or more pairs.",
+        "description": "Current price for a market.",
         "operationId": "get_prices_api_v2_partners_prices_get",
         "parameters": [
           {
@@ -173,10 +173,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "Comma-separated pairs, e.g. USDTNGN,USDTARS",
+              "description": "Market symbol, e.g. USDTNGN",
               "title": "Symbols"
             },
-            "description": "Comma-separated pairs, e.g. USDTNGN,USDTARS",
+            "description": "Market symbol, e.g. USDTNGN",
             "example": "USDTNGN"
           }
         ],

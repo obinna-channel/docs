@@ -32,7 +32,7 @@ Every supported market can be hedged at a tenor of **1, 3, or 7 days**. See [How
 
 ## Prices
 
-For a lightweight current mid rate without the full market payload, use `GET /prices` with a comma-separated `symbols` list. These are indicative reference rates; the price a Hedge opens at, with impact applied, comes from a quote.
+For a lightweight current mid rate without the full market payload, use `GET /prices` and pass a market as the `symbols` parameter (e.g. `USDTNGN`). This is an indicative reference rate; the price a Hedge opens at, with impact applied, comes from a quote.
 
 ```bash
 curl "$BASE_URL/prices?symbols=USDTNGN" \
