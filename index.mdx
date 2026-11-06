@@ -1,20 +1,24 @@
 ---
 title: "Overview"
-description: "The Marks hedging API for payment companies and fintechs."
+description: "RFQ for frontier-market NDFs."
 ---
 
-Marks is an FX hedging platform for frontier-market currencies. This API lets payment companies and fintechs open and manage Hedges programmatically - currently on USDT/NGN, with more pairs to follow.
+Marks is a liquidity partner for frontier-market FX hedging. We provide pricing and execution for non-deliverable forwards (NDFs), currently on USDT/NGN.
 
-Each Hedge is a **non-deliverable forward (NDF)**: a contract that fixes an exchange rate for a chosen tenor and cash-settles the difference at maturity, with no physical delivery of currency. A Hedge opens at the prevailing spot rate, accrues carry over its tenor, and settles in USDC.
+Partners use our API to request quotes, submit trades and manage positions. Positions are collateralized in USDC.
+
+A **non-deliverable forward (NDF)** is a contract that fixes an exchange rate for a chosen tenor and cash-settles the difference at maturity, with no physical delivery of currency. On Marks, an NDF position opens at the prevailing spot rate, accrues carry over its tenor, and settles in USDC.
 
 ## The API at a glance
 
 The API is organized around four areas:
 
-- **Market data** - available markets, prices, capacity, and the current carry rate.
-- **Account** - your balance, margin, exposure, and unrealized P&L.
-- **Quotes** - an indicative price and cost breakdown for a Hedge before you open it.
-- **Hedges** - open, monitor, close, and review Hedges.
+- **Market data** - view available markets, reference prices, capacity and carry.
+- **Quotes** - request indicative pricing for a market, side, notional and tenor, including margin and fees.
+- **Execution** - submit trades and confirm fills.
+- **Account and positions** - monitor balances, exposure and P&L; increase, reduce or close positions.
+
+Quotes are indicative. Trade submission reprices against the live market, and execution is confirmed when the order fills.
 
 ## The response envelope
 
@@ -34,8 +38,8 @@ All endpoints live under `https://api.marks.finance/api/v2/partners`. Your API k
   <Card title="Authentication" icon="key" href="/guides/authentication">
     Create a key and make your first authenticated request.
   </Card>
-  <Card title="Hedge Lifecycle" icon="arrows-rotate" href="/guides/lifecycle">
-    How a Hedge goes from quote to open, fill, and close.
+  <Card title="Trade lifecycle" icon="arrows-rotate" href="/guides/lifecycle">
+    Follow a trade from quote to submission, fill and settlement.
   </Card>
   <Card title="API Reference" icon="code" href="/api-reference/introduction">
     Every endpoint, with request and response schemas.

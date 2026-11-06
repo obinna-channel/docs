@@ -1,9 +1,9 @@
 ---
-title: "API Conventions"
-description: "Base URL, response envelope, amounts, idempotency, rate limits, and error codes shared across every endpoint."
+title: "API conventions"
+description: "Shared conventions for quotes, trade execution, responses, retries and error handling."
 ---
 
-Everything in the API follows a small set of shared conventions. Read this once and the rest of the reference reads consistently.
+The Marks Partner API uses shared conventions for quotes, trade execution and position management. Use this page alongside the endpoint reference when building your integration.
 
 ## Base URL
 
@@ -28,36 +28,48 @@ Authorization: Bearer mk_live_xxxxxxxx
 Every endpoint returns the same envelope:
 
 ```json
-{ "data": ..., "error": null, "meta": {} }
+{ "data": {}, "error": null, "meta": {} }
 ```
 
-On success `data` is populated and `error` is null. On failure `data` is null and `error` carries a machine-readable `code`, a human-readable `message`, and optional `details`. `meta` carries request context such as the data source. Branch on `error.code`, not on the message text.
+This example shows the envelope structure. The contents of `data` depend on the endpoint and may be an object or a list.
+
+On success, `data` contains the result and `error` is null. On failure, `data` is null and `error` contains a machine-readable `code`, a human-readable `message` and optional `details`. Use `error.code` to decide how your integration handles an error. `meta` carries request context such as the data source.
 
 ## Amounts and rates
 
 Monetary amounts are in **USDC** unless a field name says otherwise (fields ending in `_usd` or `_usdc`). Exchange rates are decimal numbers in quote currency per USDT - a `price` of `1620.5` on `USDTNGN` means 1,620.5 naira per USDT. Timestamps are ISO-8601 in UTC.
 
+## Quotes
+
+`POST /quotes` returns indicative pricing and a cost breakdown. Requesting a quote does not create a position or reserve a rate. Quotes are not binding or persisted. Trade submission reprices against the live market, and the final rate is confirmed when the order fills.
+
 ## Asynchronous actions
 
-Opening, adding to, reducing, and closing a Hedge are asynchronous. The call returns `status: "submitted"` with a transaction hash, and the position settles on-chain shortly after. You poll `GET /hedges/{id}` (or `GET /positions`) for the result. There are no webhooks yet.
+Opening, increasing, reducing and closing an NDF position are asynchronous. A successful submission returns `status: "submitted"` with an `order_tx_hash`. Submission confirms that the order has been sent; execution is confirmed when it fills.
+
+For an opening trade, poll `GET /hedges/{hedge_id}` until `status` becomes `filled`. The filled record includes a `fill_tx_hash` and the `struck_rate` captured at fill. For increases, reductions and closes, check the resulting position size through `GET /positions`. There are no webhooks yet.
 
 ## Idempotency
 
-Opening, adding, reducing, and closing are state-changing, so make them safe to retry with an `Idempotency-Key` header (any unique string, such as a UUID or your own deal id):
+Send an `Idempotency-Key` header when opening, increasing, reducing or closing a position. Use a unique key for each new action, such as a UUID:
 
 ```text
-Idempotency-Key: 9f1c2e7a-...
+Idempotency-Key: 9f1c2e7a-6b43-4d81-a795-29e3b147c602
 ```
 
-Retrying with the same key and the same body returns the original result instead of acting twice. Reusing a key with a different body returns `409 idempotency_key_reuse`. A key whose request is still in flight returns `409 idempotency_in_flight`. Keys are scoped per environment, so sandbox and production never collide.
+Retry the same endpoint with the same key and unchanged request body. A completed request returns its stored response. A request still processing returns `409 idempotency_in_flight`; wait before retrying with the same key. Reusing a key for a different endpoint or body returns `409 idempotency_key_reuse`.
+
+Keys are scoped to your partner account and environment. Keep the original key when retrying after a timeout. A replayed submission response describes the original submission; poll the trade or position to check its current execution status.
 
 ## Rate limits
 
-Requests are rate limited per API key. If you exceed the limit you get `429 rate_limited`; back off and retry. Read endpoints (markets, prices, account, positions) are safe to poll at a steady cadence; there's no need to poll faster than every second or two.
+Requests are rate limited per API key. If you exceed the limit, you receive `429 rate_limited`. Reduce your request rate and retry with backoff. The error details include your key's `limit_rpm` (requests per minute).
+
+Poll read endpoints at a steady cadence, typically every second or two, and account for all requests sharing the same key.
 
 ## Errors
 
-Every error response has `data: null` and a populated `error` with a stable `code`, a human-readable `message`, and optional `details`. Branch on `code`. 4xx codes are your request to fix; 5xx codes are transient, so retry with backoff.
+Every error response has `data: null` and an `error` containing a stable `code`, a human-readable `message` and optional `details`.
 
 ```json
 {
@@ -71,6 +83,10 @@ Every error response has `data: null` and a populated `error` with a stable `cod
 }
 ```
 
+Fix validation, authentication and access errors before retrying. Handle `409` conflicts according to their error code. For `429`, reduce the request rate and retry with backoff.
+
+For `5xx` responses or a lost connection, back off before retrying. For a trade request, check its execution status first and reuse the original `Idempotency-Key` if a retry is needed.
+
 ### Error codes
 
 | Code | HTTP | Meaning |
@@ -79,15 +95,15 @@ Every error response has `data: null` and a populated `error` with a stable `cod
 | `market_not_allowed` | 400 | Market not enabled for your account |
 | `exposure_exceeded` | 400 | Total open exposure would exceed your cap (see `details.available_headroom_usd`) |
 | `insufficient_collateral` | 400 | Not enough balance for the requested size |
-| `hedge_not_open` | 400 | The target Hedge is not open, so it can't be added to |
+| `hedge_not_open` | 400 | The target NDF position is not open, so it can't be increased |
 | `account_not_configured` | 400 | Your partner account has no on-chain account set yet |
 | `missing_credentials` | 401 | No `Authorization` header |
 | `invalid_api_key` | 401 | API key not found or revoked |
 | `insufficient_scope` | 403 | API key lacks the required scope |
 | `account_forbidden` | 403 | The requested account is not yours |
-| `hedge_not_found` | 404 | No Hedge with that id on your account |
-| `no_open_hedge` | 404 | No open Hedge on that market and side to add to (open one instead) |
-| `hedge_exists` | 409 | You already have an open Hedge on that market and side; add to it or settle it first |
+| `hedge_not_found` | 404 | No NDF position with that ID on your account |
+| `no_open_hedge` | 404 | No open NDF position on that market and side to increase (open one instead) |
+| `hedge_exists` | 409 | You already have an open NDF position on that market and side; increase it or settle it first |
 | `idempotency_in_flight` | 409 | A request with this `Idempotency-Key` is still processing |
 | `idempotency_key_reuse` | 409 | `Idempotency-Key` reused with a different request body |
 | `rate_limited` | 429 | Too many requests |

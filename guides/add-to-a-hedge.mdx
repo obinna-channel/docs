@@ -1,26 +1,26 @@
 ---
-title: "Add to a Hedge"
-description: "Grow an open Hedge by adding notional, keeping the same maturity."
+title: "Increase a position"
+description: "Increase the notional of an open position while keeping the same maturity."
 ---
 
-Because you hold at most one open Hedge per market and side, you grow a position by adding to the existing Hedge instead of opening a second one. The added notional nets into the same position at a size-weighted **blended rate** and inherits the original `maturity_at`. Adding is asynchronous and fills the same way an open does.
+Because you hold at most one open position per market and side, you increase the existing position instead of opening a second one. The added notional nets into the same position at a size-weighted **blended rate** and inherits the original `maturity_at`. Increasing a position is asynchronous and fills the same way an opening trade does.
 
 <Info>
-Trying to open a second Hedge on a market and side you already hold returns `409 hedge_exists`. Add to it instead.
+Trying to open a second position on a market and side you already hold returns `409 hedge_exists`. Increase the existing position instead.
 </Info>
 
 ## Request
 
-You add to a Hedge by market and side - Marks resolves your open Hedge on that side server-side.
+Increase a position by market and side. Marks identifies your open position on that side.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `market` | string | No | Defaults to `USDTNGN`. |
-| `side` | string | Yes | `buy` or `sell` - the side of the open Hedge to add to. |
+| `side` | string | Yes | `buy` or `sell` - the side of the open position to increase. |
 | `additional_notional_usd` | number | Yes | Notional to add, greater than 0. |
 
 <Info>
-Pass an `Idempotency-Key` so the add is safe to retry. See [API Conventions](/guides/api-conventions#idempotency).
+Pass an `Idempotency-Key` so the increase is safe to retry. See [API conventions](/guides/api-conventions#idempotency).
 </Info>
 
 ```bash
@@ -31,12 +31,12 @@ curl -X POST "$BASE_URL/hedges/add" \
   -d '{"market":"USDTNGN","side":"sell","additional_notional_usd":50000}'
 ```
 
-Returns `404 no_open_hedge` if you don't have an open Hedge on that side - open one instead.
+Returns `404 no_open_hedge` if you don't have an open position on that side - open one instead.
 
 ## The response
 
-The `hedge_id` is unchanged - the top-up nets into it. `collateral_usdc` is the extra locked for the added notional, `new_notional_usd` is the position's total after the add, and `maturity_at` is unchanged: the top-up inherits the original maturity.
+The `hedge_id` is unchanged - the added notional nets into the existing position. `collateral_usdc` is the extra locked for the added notional, `new_notional_usd` is the position's total after the increase, and `maturity_at` is unchanged: the increase inherits the original maturity.
 
 <Tip>
-To shrink a position instead of growing it, see [Reduce a Hedge](/guides/reduce-a-hedge) - the mirror operation. To change a Hedge's maturity, you can't add: settle the current Hedge and open a new one at the tenor you want.
+To shrink a position instead of growing it, see [Reduce a position](/guides/reduce-a-hedge) - the mirror operation. To change a position's maturity, settle the current position and open a new one at the tenor you want. Increasing the position keeps its original maturity.
 </Tip>

@@ -1,9 +1,9 @@
 ---
-title: "Accounts & Team"
+title: "Accounts and team"
 description: "One account per institution, shared by your team, with roles that control access."
 ---
 
-Each institution has a single Marks account. Everyone on your team works from that one account - the same wallet, the same USDC balance, the same open Hedges, and the same exposure cap. There are no per-person sub-accounts; instead, actions are attributed to the team member (or API key) that made them, so you keep a clear audit trail.
+Each institution has a single Marks account. Everyone on your team works from that one account - the same wallet, the same USDC balance, the same open positions, and the same exposure cap. There are no per-person sub-accounts; instead, actions are attributed to the team member (or API key) that made them, so you keep a clear audit trail.
 
 ## Team members and roles
 
@@ -12,7 +12,7 @@ You invite teammates by email from the desk, and each member has a role that con
 | Role | Can do |
 |---|---|
 | **Admin** | Everything a trader can, plus manage access: invite teammates, set roles, and create or revoke API keys. |
-| **Trader** | Read account data and open, add to, reduce, and close Hedges. Cannot manage access. |
+| **Trader** | Read account data and open, increase, reduce, and close positions. Cannot manage access. |
 | **Viewer** | Read-only: view markets, account, positions, and history. Cannot trade or manage access. |
 
 Every role can read the account (markets, balance, positions) so the desk renders for everyone; roles differ only in what a member can change.

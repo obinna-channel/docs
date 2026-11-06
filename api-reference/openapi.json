@@ -3,7 +3,7 @@
   "info": {
     "title": "Marks Partner API",
     "version": "v2",
-    "description": "Marks is an FX hedging platform. This API lets you open and manage hedges programmatically, currently on USDT/NGN, with more pairs to follow.\n\nEach hedge is a non-deliverable forward (NDF): a contract that fixes an exchange rate for a chosen tenor and cash-settles the difference at maturity, with no physical delivery of currency. A hedge opens at the prevailing spot rate, accrues carry over its tenor, and settles in USDC.\n\nThe API is organized around four areas:\n\n- **Market data** - available markets, prices, capacity, and the current carry rate.\n- **Account** - your balance, margin, exposure, and unrealized P&L.\n- **Quotes** - an indicative price and cost breakdown for a hedge before you open it.\n- **Hedges** - open, monitor, close, and review hedges.\n\nEvery response uses the same envelope: `{ \"data\", \"error\", \"meta\" }`. On success `data` is populated and `error` is null; on failure `data` is null and `error` carries a machine-readable `code`, a `message`, and optional `details`. Amounts are in USDC unless noted.\n"
+    "description": "Marks is a liquidity partner for frontier-market FX hedging. This API lets partners request quotes, submit trades and manage positions, currently on USDT/NGN.\n\nA non-deliverable forward (NDF) is a contract that fixes an exchange rate for a chosen tenor and cash-settles the difference at maturity, with no physical delivery of currency. On Marks, a position opens at the prevailing spot rate, accrues carry over its tenor, and settles in USDC.\n\nThe API is organized around four areas:\n\n- **Market data** - available markets, prices, capacity, and the current carry rate.\n- **Account** - your balance, margin, exposure, and unrealized P&L.\n- **Quotes** - an indicative price and cost breakdown before submitting a trade.\n- **Trades** - submit trades, monitor positions, close positions, and review trade records.\n\nEvery response uses the same envelope: `{ \"data\", \"error\", \"meta\" }`. On success `data` is populated and `error` is null; on failure `data` is null and `error` carries a machine-readable `code`, a `message`, and optional `details`. Amounts are in USDC unless noted.\n"
   },
   "servers": [
     {
@@ -18,15 +18,15 @@
     },
     {
       "name": "Sandbox",
-      "description": "The sandbox is a full copy of the API running against test infrastructure, so code that works in the sandbox works in production unchanged. Use it to build and verify your integration before going live.\n\nCreate a `mk_test_` key in Settings and send it as your Bearer token. Sandbox accounts are funded with test balances, so you can open and settle hedges end to end without real money.\n\nSandbox and production are fully isolated, with separate balances, positions, and history. A test key cannot see or touch production data.\n\nPrices in the sandbox track the same live FX rates as production. Fees in the sandbox are indicative and may differ from production.\n\nIn the reference below, **Test Request** calls the API live with the key you provide. With a `mk_test_` key this is safe to experiment with freely. With a `mk_live_` key the calls are real, and opening a hedge places a real position.\n"
+      "description": "The sandbox is a full copy of the API running against test infrastructure, so code that works in the sandbox works in production unchanged. Use it to build and verify your integration before going live.\n\nCreate a `mk_test_` key in Settings and send it as your Bearer token. Sandbox accounts are funded with test balances, so you can open and settle positions end to end without real money.\n\nSandbox and production are fully isolated, with separate balances, positions, and history. A test key cannot see or touch production data.\n\nPrices in the sandbox track the same live FX rates as production. Fees in the sandbox are indicative and may differ from production.\n\nIn the reference below, **Test Request** calls the API live with the key you provide. With a `mk_test_` key this is safe to experiment with freely. With a `mk_live_` key the calls are real, and opening a position places a real position.\n"
     },
     {
       "name": "Errors",
-      "description": "Every error response has `data: null` and a populated `error` with a stable `code`, a human-readable `message`, and optional `details`. Branch on `code`.\n\n| Code | HTTP | Meaning |\n|---|---|---|\n| `validation_error` | 400 | Malformed or missing fields (see `details.fields`) |\n| `market_not_allowed` | 400 | Market not enabled for your account |\n| `exposure_exceeded` | 400 | Total open exposure would exceed your cap (see `details.available_headroom_usd`) |\n| `insufficient_collateral` | 400 | Not enough balance for the requested size |\n| `hedge_not_open` | 400 | The target hedge is not open, so it can't be added to |\n| `account_not_configured` | 400 | Your partner account has no on-chain account set yet |\n| `missing_credentials` | 401 | No `Authorization` header |\n| `invalid_api_key` | 401 | API key not found or revoked |\n| `insufficient_scope` | 403 | API key lacks the required scope |\n| `account_forbidden` | 403 | The requested account is not yours |\n| `hedge_not_found` | 404 | No hedge with that id on your account |\n| `no_open_hedge` | 404 | No open hedge on that market + side to add to (open one instead) |\n| `hedge_exists` | 409 | You already have an open hedge on that market + side; add to it or settle it first |\n| `idempotency_in_flight` | 409 | A request with this `Idempotency-Key` is still processing |\n| `idempotency_key_reuse` | 409 | `Idempotency-Key` reused with a different request body |\n| `rate_limited` | 429 | Too many requests |\n| `quote_failed` | 502 | Could not build a quote |\n| `execution_failed` | 502 | The order could not be submitted |\n| `onchain_read_failed` | 502 | Could not read market or account data |\n| `price_unavailable` | 503 | Price feed temporarily unavailable |\n| `executor_unavailable` | 503 | Execution service temporarily unavailable |\n| `service_unavailable` | 503 | A required service is temporarily unavailable |\n\n5xx errors are transient; retry with backoff.\n"
+      "description": "Every error response has `data: null` and a populated `error` with a stable `code`, a human-readable `message`, and optional `details`. Branch on `code`.\n\n| Code | HTTP | Meaning |\n|---|---|---|\n| `validation_error` | 400 | Malformed or missing fields (see `details.fields`) |\n| `market_not_allowed` | 400 | Market not enabled for your account |\n| `exposure_exceeded` | 400 | Total open exposure would exceed your cap (see `details.available_headroom_usd`) |\n| `insufficient_collateral` | 400 | Not enough balance for the requested size |\n| `hedge_not_open` | 400 | The target position is not open, so it can't be added to |\n| `account_not_configured` | 400 | Your partner account has no on-chain account set yet |\n| `missing_credentials` | 401 | No `Authorization` header |\n| `invalid_api_key` | 401 | API key not found or revoked |\n| `insufficient_scope` | 403 | API key lacks the required scope |\n| `account_forbidden` | 403 | The requested account is not yours |\n| `hedge_not_found` | 404 | No position with that id on your account |\n| `no_open_hedge` | 404 | No open position on that market + side to add to (open one instead) |\n| `hedge_exists` | 409 | You already have an open position on that market + side; add to it or settle it first |\n| `idempotency_in_flight` | 409 | A request with this `Idempotency-Key` is still processing |\n| `idempotency_key_reuse` | 409 | `Idempotency-Key` reused with a different request body |\n| `rate_limited` | 429 | Too many requests |\n| `quote_failed` | 502 | Could not build a quote |\n| `execution_failed` | 502 | The order could not be submitted |\n| `onchain_read_failed` | 502 | Could not read market or account data |\n| `price_unavailable` | 503 | Price feed temporarily unavailable |\n| `executor_unavailable` | 503 | Execution service temporarily unavailable |\n| `service_unavailable` | 503 | A required service is temporarily unavailable |\n\n5xx errors are transient; retry with backoff.\n"
     },
     {
       "name": "Market data",
-      "description": "Read-only market data to size and price hedges before opening them.\n\n- `GET /markets` lists the markets available to you, with each market's status, current rate, available capacity per side, and daily carry rate.\n- `GET /prices` returns the latest mid rate for a market.\n\nPrices here are indicative mid rates for reference. The executable price for a hedge, with impact applied, comes from a quote.\n"
+      "description": "Read-only market data to size and price positions before opening them.\n\n- `GET /markets` lists the markets available to you, with each market's status, current rate, available capacity per side, and daily carry rate.\n- `GET /prices` returns the latest mid rate for a market.\n\nPrices here are indicative mid rates for reference. Request a quote for indicative execution pricing, including price impact.\n"
     },
     {
       "name": "Account",
@@ -34,11 +34,11 @@
     },
     {
       "name": "Quotes",
-      "description": "Price a hedge before you open it. Quotes are indicative: they are not binding and not persisted, and opening a hedge re-prices against the live rate."
+      "description": "Price a position before you open it. Quotes are indicative: they are not binding and not persisted, and opening a position re-prices against the live rate."
     },
     {
       "name": "Hedges",
-      "description": "Open, close, list, and review hedges.\n\n## Lifecycle\n\nOpening and closing are asynchronous: you submit an order and it's filled shortly after, so you poll for the result. There are no webhooks yet.\n\n1. **Quote** (optional) - `POST /quotes` returns an indicative price and full cost breakdown. Quotes are not binding and not persisted; opening re-prices against the live rate.\n2. **Open** - `POST /hedges` returns `status: \"submitted\"` with an `order_tx_hash` and a `hedge_id`. The position is not live yet.\n3. **Fill** - poll `GET /hedges/{id}` until `status` is `filled` (with a `fill_tx_hash`). This usually takes a few seconds.\n4. **Monitor** - `GET /positions` shows the live position (mark price, gross and net P&L, accrued carry). `GET /account` shows aggregate balance, margin, exposure, and unrealized P&L.\n5. **Close** - `POST /hedges/close` closes a (market, side); it fills the same asynchronous way, and `GET /positions` returns to flat once drained.\n6. **Review** - `GET /hedges/history` lists closed hedges with realized P&L, carry, and fees.\n\nEach hedge carries a `maturity_at`, its settlement date derived from the tenor. Status values: `submitting`, `submitted`, `filled`, `failed`, `closed`.\n\n**One open hedge per market + side.** You hold at most one open hedge on a given market and side. Opening a second on the same market+side returns `409 hedge_exists`. To grow a position, add to the existing hedge with `POST /hedges/{id}/add` (or `POST /hedges/add` by market + side): the added notional nets into the same position at a size-weighted blended rate and inherits the original `maturity_at`. To change the maturity, settle the current hedge and open a new one.\n\n## Idempotency\n\nOpening and closing are state-changing, so make them safe to retry with an `Idempotency-Key` header (any unique string, such as a UUID or your own deal id):\n\n```\nIdempotency-Key: 9f1c2e7a-...\n```\n\nRetrying with the same key and the same body returns the original result instead of acting twice. Reusing a key with a different body returns `409 idempotency_key_reuse`. A key whose request is still in flight returns `409 idempotency_in_flight`. Keys are scoped per environment, so sandbox and production never collide.\n"
+      "description": "Submit trades, manage positions, and review trade records.\n\n## Lifecycle\n\nOpening and closing are asynchronous: you submit an order and it's filled shortly after, so you poll for the result. There are no webhooks yet.\n\n1. **Quote** (optional) - `POST /quotes` returns an indicative price and full cost breakdown. Quotes are not binding and not persisted; opening re-prices against the live rate.\n2. **Open** - `POST /hedges` returns `status: \"submitted\"` with an `order_tx_hash` and a `hedge_id`. The position is not live yet.\n3. **Fill** - poll `GET /hedges/{id}` until `status` is `filled` (with a `fill_tx_hash`). This usually takes a few seconds.\n4. **Monitor** - `GET /positions` shows the live position (mark price, gross and net P&L, accrued carry). `GET /account` shows aggregate balance, margin, exposure, and unrealized P&L.\n5. **Close** - `POST /hedges/close` closes a (market, side); it fills the same asynchronous way, and `GET /positions` returns to flat once drained.\n6. **Review** - `GET /hedges/history` lists closed positions with realized P&L, carry, and fees.\n\nEach position carries a `maturity_at`, its settlement date derived from the tenor. Status values: `submitting`, `submitted`, `filled`, `failed`, `closed`.\n\n**One open position per market + side.** You hold at most one open position on a given market and side. Opening a second on the same market+side returns `409 hedge_exists`. To grow a position, add to the existing position with `POST /hedges/{id}/add` (or `POST /hedges/add` by market + side): the added notional nets into the same position at a size-weighted blended rate and inherits the original `maturity_at`. To change the maturity, settle the current position and open a new one.\n\n## Idempotency\n\nOpening and closing are state-changing, so make them safe to retry with an `Idempotency-Key` header (any unique string, such as a UUID or your own deal id):\n\n```\nIdempotency-Key: 9f1c2e7a-...\n```\n\nRetrying with the same key and the same body returns the original result instead of acting twice. Reusing a key with a different body returns `409 idempotency_key_reuse`. A key whose request is still in flight returns `409 idempotency_in_flight`. Keys are scoped per environment, so sandbox and production never collide.\n"
     }
   ],
   "x-tagGroups": [
@@ -66,8 +66,8 @@
         "tags": [
           "Market data"
         ],
-        "summary": "List Available Markets",
-        "description": "Returns the markets available to you, each with its current status, rate, capacity per side, and daily carry rate.\n\n`available_capacity_usd` is the most you can open right now on each side - the lower of real market headroom and your per-hedge limit. `net_rate_daily_pct` is the daily carry rate per side.",
+        "summary": "List available markets",
+        "description": "Returns the markets available to you, each with its current status, rate, capacity per side, and daily carry rate.\n\n`available_capacity_usd` is indicative available notional per side, bounded by real market headroom and your aggregate exposure cap. For precise remaining account headroom after open exposure, use `available_exposure_usd` from `GET /account`. `net_rate_daily_pct` is the daily carry rate per side.",
         "operationId": "get_markets_api_v2_partners_markets_get",
         "parameters": [],
         "responses": {
@@ -163,7 +163,7 @@
         "tags": [
           "Market data"
         ],
-        "summary": "Current Prices",
+        "summary": "Current prices",
         "description": "Current price for a market.",
         "operationId": "get_prices_api_v2_partners_prices_get",
         "parameters": [
@@ -265,7 +265,7 @@
         "tags": [
           "Account"
         ],
-        "summary": "Account Summary",
+        "summary": "Account summary",
         "description": "Returns your account summary: free balance, margin in use, total open exposure, unrealized P&L, and number of open positions. `balance_usdc` is your free, spendable balance; margin locked in open positions is counted separately.",
         "operationId": "get_account_api_v2_partners_account_get",
         "parameters": [],
@@ -344,7 +344,7 @@
         "tags": [
           "Account"
         ],
-        "summary": "Open Positions",
+        "summary": "Open positions",
         "description": "Returns your open positions, aggregated per side (one line each for buy and sell). Each line shows entry and mark price, gross P&L (price only), accrued carry, net P&L (price plus carry), the fee to close, and net margin - what you'd reclaim if you closed now.",
         "operationId": "get_positions_api_v2_partners_positions_get",
         "parameters": [],
@@ -370,7 +370,7 @@
                       "net_pnl_usd": -35.9,
                       "closing_fee_usd": 40.0,
                       "net_margin_usd": 4924.1,
-                      "maturity_at": "2026-08-15T00:00:00Z"
+                      "maturity_at": "2026-08-11T12:00:00Z"
                     }
                   ],
                   "error": null,
@@ -429,8 +429,8 @@
         "tags": [
           "Quotes"
         ],
-        "summary": "Request a Quote",
-        "description": "Returns an indicative price and full cost breakdown for a hedge. Specify the market, side, size, and tenor; the response covers execution price, carry (daily and over the tenor), and the upfront cost - required margin plus platform fee. Tenor must be 1, 3, or 7 days. Nothing is opened or persisted.",
+        "summary": "Request a quote",
+        "description": "Returns an indicative price and full cost breakdown for a position. Specify the market, side, size, and tenor; the response covers execution price, carry (daily and over the tenor), and the upfront cost - required margin plus platform fee. Choose a settlement tenor of 1, 2 or 3 days. Nothing is opened or persisted.",
         "operationId": "create_quote_api_v2_partners_quotes_post",
         "parameters": [],
         "requestBody": {
@@ -444,7 +444,7 @@
                 "market": "USDTNGN",
                 "side": "sell",
                 "notional_usd": 100000,
-                "tenor_days": 7
+                "tenor_days": 3
               }
             }
           }
@@ -462,8 +462,8 @@
                     "market": "USDTNGN",
                     "side": "sell",
                     "notional_usd": 100000,
-                    "tenor_days": 7,
-                    "maturity": "2026-08-15T00:00:00Z",
+                    "tenor_days": 3,
+                    "maturity": "2026-08-11T12:00:00Z",
                     "pricing": {
                       "market_price": 1620.5,
                       "execution_price": 1619.8,
@@ -472,8 +472,8 @@
                     "carry": {
                       "daily_usdc": 50.0,
                       "daily_rate_pct": 0.05,
-                      "total_usdc": 350.0,
-                      "total_rate_pct": 0.35
+                      "total_usdc": 150.0,
+                      "total_rate_pct": 0.15
                     },
                     "upfront": {
                       "required_margin_usdc": 5000.0,
@@ -557,8 +557,8 @@
         "tags": [
           "Hedges"
         ],
-        "summary": "Open a Hedge",
-        "description": "Opens a hedge for the given market, side, size, and tenor. Returns immediately with status `submitted`, an `order_tx_hash`, and a `hedge_id`; it's filled shortly after, so poll `GET /hedges/{id}` for the fill. Pass a unique `Idempotency-Key` to make retries safe, and (for API keys) a `client_reference` to tag the hedge with your own id.\n\nRestriction: **one open hedge per market + side per account.** If you already have an open hedge on that market and side, this returns `409 hedge_exists` - use `POST /hedges/{id}/add` to increase it (keeps the original maturity), or settle it first. A different maturity on the same market+side requires settling the current hedge first.",
+        "summary": "Submit a trade",
+        "description": "Opens a position for the given market, side, size, and tenor. Returns immediately with status `submitted`, an `order_tx_hash`, and a `hedge_id`; it's filled shortly after, so poll `GET /hedges/{id}` for the fill. Pass a unique `Idempotency-Key` to make retries safe. API-key submissions require a non-blank `client_reference`, your own deal or trade ID. Missing, empty or whitespace-only references return `400 validation_error`.\n\nRestriction: **one open position per market + side per account.** If you already have an open position on that market and side, this returns `409 hedge_exists` - use `POST /hedges/{id}/add` to increase it (keeps the original maturity), or settle it first. A different maturity on the same market+side requires settling the current position first.",
         "operationId": "open_hedge_api_v2_partners_hedges_post",
         "parameters": [],
         "requestBody": {
@@ -572,7 +572,7 @@
                 "market": "USDTNGN",
                 "side": "sell",
                 "notional_usd": 100000,
-                "tenor_days": 7,
+                "tenor_days": 3,
                 "client_reference": "deal-4821"
               }
             }
@@ -593,13 +593,13 @@
                     "hedge_id": "hdg_3f9a2c7e5b1d",
                     "client_reference": "deal-4821",
                     "collateral_usdc": 5080.0,
-                    "maturity_at": "2026-08-15T00:00:00Z",
+                    "maturity_at": "2026-08-11T12:00:00Z",
                     "quote": {
                       "market": "USDTNGN",
                       "side": "sell",
                       "notional_usd": 100000,
-                      "tenor_days": 7,
-                      "maturity": "2026-08-15T00:00:00Z",
+                      "tenor_days": 3,
+                      "maturity": "2026-08-11T12:00:00Z",
                       "pricing": {
                         "market_price": 1620.5,
                         "execution_price": 1619.8,
@@ -608,8 +608,8 @@
                       "carry": {
                         "daily_usdc": 50.0,
                         "daily_rate_pct": 0.05,
-                        "total_usdc": 350.0,
-                        "total_rate_pct": 0.35
+                        "total_usdc": 150.0,
+                        "total_rate_pct": 0.15
                       },
                       "upfront": {
                         "required_margin_usdc": 5000.0,
@@ -700,8 +700,8 @@
         "tags": [
           "Hedges"
         ],
-        "summary": "List Hedges",
-        "description": "Lists your hedges, newest first. Filter with `?status=` and `?client_reference=`.",
+        "summary": "List trade records",
+        "description": "Lists your trade records, newest first. Filter with `?status=` and `?client_reference=`.",
         "operationId": "list_hedges_endpoint_api_v2_partners_hedges_get",
         "parameters": [
           {
@@ -769,7 +769,7 @@
                       "market": "USDTNGN",
                       "side": "sell",
                       "notional_usd": 100000.0,
-                      "tenor_days": 7,
+                      "tenor_days": 3,
                       "status": "filled",
                       "order_tx_hash": "0x9c1e4f2a7b8d3e6c5a0f1b2d4e6a8c0f2b4d6e8a1c3f5b7d9e0a2c4f6b8d0e2a",
                       "fill_tx_hash": "0x4b2f6d8a0c2e4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a",
@@ -778,7 +778,7 @@
                       "order_key": "0x7d3a1c5e9b2f4a6c8e0d2b4f6a8c0e2d4b6f8a0c2e4d6b8f0a2c4e6d8b0f2a4c",
                       "opened_at": "2026-08-08T12:00:00Z",
                       "filled_at": "2026-08-08T12:00:06Z",
-                      "maturity_at": "2026-08-15T00:00:00Z"
+                      "maturity_at": "2026-08-11T12:00:00Z"
                     }
                   ],
                   "error": null,
@@ -825,7 +825,7 @@
         "tags": [
           "Hedges"
         ],
-        "summary": "Close a Hedge",
+        "summary": "Close a position",
         "description": "Fully closes your open position on a market and side. Returns `submitted` with an `order_tx_hash`; it's filled shortly after, and `GET /positions` returns to flat once it drains. Pass an `Idempotency-Key` to make retries safe.",
         "operationId": "close_hedge_api_v2_partners_hedges_close_post",
         "parameters": [],
@@ -942,8 +942,8 @@
         "tags": [
           "Hedges"
         ],
-        "summary": "Add to a Hedge",
-        "description": "Increases your existing open hedge on a market+side by adding notional, **keeping the same maturity** - the convenience form for the desk, which knows the market and side but not the hedge id. Resolves the open hedge server-side. Returns `404 no_open_hedge` if you don't have one on that side (open one instead). Pass an `Idempotency-Key` to make retries safe.",
+        "summary": "Increase a position",
+        "description": "Increases your existing open position on a market+side by adding notional, **keeping the same maturity** - the convenience form for the desk, which knows the market and side but not the position id. Resolves the open position server-side. Returns `404 no_open_hedge` if you don't have one on that side (open one instead). Pass an `Idempotency-Key` to make retries safe.",
         "operationId": "add_to_hedge_by_side_api_v2_partners_hedges_add_post",
         "parameters": [],
         "requestBody": {
@@ -979,7 +979,7 @@
                     "additional_notional_usd": 50000.0,
                     "collateral_usdc": 2540.0,
                     "new_notional_usd": 150000.0,
-                    "maturity_at": "2026-08-15T00:00:00Z"
+                    "maturity_at": "2026-08-11T12:00:00Z"
                   },
                   "error": null,
                   "meta": {}
@@ -1075,8 +1075,8 @@
         "tags": [
           "Hedges"
         ],
-        "summary": "Reduce a Hedge",
-        "description": "Partially reduce your open hedge on a market and side by removing notional, keeping the same maturity - the mirror of `/hedges/add`. The reduction is proportional, so the margin backing the position scales down with it; if the reduction covers roughly the whole position, it closes fully. Returns `submitted` with an `order_tx_hash`; the reduction fills shortly after. Returns `404 no_open_hedge` if you have no open hedge on that side. Pass an `Idempotency-Key` to make retries safe.",
+        "summary": "Reduce a position",
+        "description": "Partially reduce your open position on a market and side by removing notional, keeping the same maturity - the mirror of `/hedges/add`. The reduction is proportional, so the margin backing the position scales down with it; if the reduction covers roughly the whole position, it closes fully. Returns `submitted` with an `order_tx_hash`; the reduction fills shortly after. Returns `404 no_open_hedge` if you have no open position on that side. Pass an `Idempotency-Key` to make retries safe.",
         "operationId": "decrease_hedge_by_side_api_v2_partners_hedges_decrease_post",
         "parameters": [],
         "requestBody": {
@@ -1111,7 +1111,7 @@
                     "side": "sell",
                     "reduced_notional_usd": 50000.0,
                     "new_notional_usd": 50000.0,
-                    "maturity_at": "2026-08-15T00:00:00Z"
+                    "maturity_at": "2026-08-11T12:00:00Z"
                   },
                   "error": null,
                   "meta": {}
@@ -1207,8 +1207,8 @@
         "tags": [
           "Hedges"
         ],
-        "summary": "Closed Hedge History",
-        "description": "Returns your closed hedges, newest first, with realized P&L, carry, and fees. Each record covers the full open-to-close lifecycle: entry and exit price, gross and net realized P&L, carry, and fees.",
+        "summary": "Trade history",
+        "description": "Returns your closed positions, newest first, with realized P&L, carry, and fees. Each record covers the full open-to-close lifecycle: entry and exit price, gross and net realized P&L, carry, and fees.",
         "operationId": "hedge_history_api_v2_partners_hedges_history_get",
         "parameters": [
           {
@@ -1302,8 +1302,8 @@
         "tags": [
           "Hedges"
         ],
-        "summary": "Get a Hedge",
-        "description": "Returns a single hedge by its id. Use this to poll for the fill after opening. Returns `404 hedge_not_found` if the id isn't one of yours.",
+        "summary": "Get a trade record",
+        "description": "Returns a single trade record by its ID. Use this to poll for the fill after opening a position. Returns `404 hedge_not_found` if the ID isn't one of yours.",
         "operationId": "get_hedge_endpoint_api_v2_partners_hedges__hedge_id__get",
         "parameters": [
           {
@@ -1331,7 +1331,7 @@
                     "market": "USDTNGN",
                     "side": "sell",
                     "notional_usd": 100000.0,
-                    "tenor_days": 7,
+                    "tenor_days": 3,
                     "status": "filled",
                     "order_tx_hash": "0x9c1e4f2a7b8d3e6c5a0f1b2d4e6a8c0f2b4d6e8a1c3f5b7d9e0a2c4f6b8d0e2a",
                     "fill_tx_hash": "0x4b2f6d8a0c2e4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a",
@@ -1340,7 +1340,7 @@
                     "order_key": "0x7d3a1c5e9b2f4a6c8e0d2b4f6a8c0e2d4b6f8a0c2e4d6b8f0a2c4e6d8b0f2a4c",
                     "opened_at": "2026-08-08T12:00:00Z",
                     "filled_at": "2026-08-08T12:00:06Z",
-                    "maturity_at": "2026-08-15T00:00:00Z"
+                    "maturity_at": "2026-08-11T12:00:00Z"
                   },
                   "error": null,
                   "meta": {}
@@ -1467,13 +1467,13 @@
           "side": {
             "type": "string",
             "title": "Side",
-            "description": "buy | sell \u2014 the side of the open hedge to add to"
+            "description": "buy | sell \u2014 the side of the open position to add to"
           },
           "additional_notional_usd": {
             "type": "number",
             "exclusiveMinimum": 0.0,
             "title": "Additional Notional Usd",
-            "description": "Notional to add to the existing hedge."
+            "description": "Notional to add to the existing position."
           }
         },
         "type": "object",
@@ -1513,13 +1513,13 @@
           "side": {
             "type": "string",
             "title": "Side",
-            "description": "buy | sell \u2014 the side of the open hedge to reduce"
+            "description": "buy | sell \u2014 the side of the open position to reduce"
           },
           "reduce_notional_usd": {
             "type": "number",
             "exclusiveMinimum": 0.0,
             "title": "Reduce Notional Usd",
-            "description": "Notional to remove from the open hedge."
+            "description": "Notional to remove from the open position."
           }
         },
         "type": "object",
@@ -2047,7 +2047,7 @@
               }
             ],
             "title": "Struck Rate",
-            "description": "This hedge's own struck (fill) rate, captured at fill. Null until filled."
+            "description": "This trade's own struck (fill) rate, captured at fill. Null until filled."
           },
           "units": {
             "anyOf": [
@@ -2059,7 +2059,7 @@
               }
             ],
             "title": "Units",
-            "description": "Token units this hedge controls = filled notional / struck_rate. Null until filled."
+            "description": "Token units this trade controls = filled notional / struck_rate. Null until filled."
           },
           "order_key": {
             "anyOf": [
@@ -2071,7 +2071,7 @@
               }
             ],
             "title": "Order Key",
-            "description": "Internal order reference for this hedge's on-chain fill. Null until captured."
+            "description": "Internal order reference for this trade's on-chain fill. Null until captured."
           },
           "opened_at": {
             "anyOf": [
@@ -2094,7 +2094,7 @@
               }
             ],
             "title": "Filled At",
-            "description": "When the hedge filled (null until filled)."
+            "description": "When the trade filled (null until filled)."
           },
           "maturity_at": {
             "anyOf": [
@@ -2139,7 +2139,7 @@
           "hedge_id": {
             "type": "string",
             "title": "Hedge Id",
-            "description": "The hedge that was increased (unchanged - the top-up nets into it)."
+            "description": "The position that was increased (unchanged - the top-up nets into it)."
           },
           "market": {
             "type": "string",
@@ -2170,7 +2170,7 @@
               }
             ],
             "title": "New Notional Usd",
-            "description": "The hedge's total notional after the add (null if the stored total couldn't be read back)."
+            "description": "The position's total notional after the add (null if the stored total couldn't be read back)."
           },
           "maturity_at": {
             "anyOf": [
@@ -2254,7 +2254,7 @@
           "hedge_id": {
             "type": "string",
             "title": "Hedge Id",
-            "description": "The hedge that was reduced (unchanged - the reduction nets out of it)."
+            "description": "The position that was reduced (unchanged - the reduction nets out of it)."
           },
           "market": {
             "type": "string",
@@ -2280,7 +2280,7 @@
               }
             ],
             "title": "New Notional Usd",
-            "description": "The hedge's total notional after the reduction (null if the stored total couldn't be read back). If the reduction covers ~the whole position, the hedge closes fully."
+            "description": "The position's total notional after the reduction (null if the stored total couldn't be read back). If the reduction covers ~the whole position, the position closes fully."
           },
           "maturity_at": {
             "anyOf": [
@@ -2310,7 +2310,7 @@
           "status": {
             "type": "string",
             "title": "Status",
-            "description": "`submitted` - the hedge is filled shortly after; poll GET /hedges/{id}."
+            "description": "`submitted` - the position is filled shortly after; poll GET /hedges/{id}."
           },
           "order_tx_hash": {
             "anyOf": [
@@ -2334,7 +2334,7 @@
               }
             ],
             "title": "Hedge Id",
-            "description": "Identifier to poll / reconcile this hedge."
+            "description": "Identifier to poll / reconcile this trade."
           },
           "client_reference": {
             "anyOf": [
@@ -2367,7 +2367,7 @@
           },
           "quote": {
             "$ref": "#/components/schemas/Quote",
-            "description": "Agreed terms at open (pre-fill): pricing, carry, upfront."
+            "description": "Pricing, carry and upfront amounts at submission (before fill)."
           }
         },
         "type": "object",
@@ -2495,7 +2495,7 @@
           "price": {
             "type": "number",
             "title": "Price",
-            "description": "Current indicative mid rate (executable price comes from /quotes)."
+            "description": "Current indicative mid rate. Request a quote through /quotes for indicative execution pricing, including price impact."
           },
           "available_capacity_usd": {
             "$ref": "#/components/schemas/SideValues",
@@ -2537,23 +2537,17 @@
             "type": "integer",
             "enum": [
               1,
-              3,
-              7
+              2,
+              3
             ],
             "title": "Tenor Days",
-            "description": "Settlement tenor in days. Allowed: 1, 3, or 7."
+            "description": "Settlement tenor in days. Allowed: 1, 2 or 3."
           },
           "client_reference": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "minLength": 1,
             "title": "Client Reference",
-            "description": "Your own deal id, echoed back on reads. Required for API-key (server) callers."
+            "description": "Your own non-blank deal or trade ID, echoed back on reads. Required for API-key submissions; missing, empty or whitespace-only values return 400 validation_error. Optional for signed-in desk submissions."
           }
         },
         "type": "object",
@@ -2561,7 +2555,8 @@
           "market",
           "side",
           "notional_usd",
-          "tenor_days"
+          "tenor_days",
+          "client_reference"
         ],
         "title": "OpenHedgeRequest"
       },
@@ -2763,7 +2758,7 @@
           "execution_price": {
             "type": "number",
             "title": "Execution Price",
-            "description": "Price including impact (what the hedge would open at)."
+            "description": "Indicative opening price, including price impact."
           },
           "price_impact_usd": {
             "type": "number",
@@ -2800,11 +2795,11 @@
             "type": "integer",
             "enum": [
               1,
-              3,
-              7
+              2,
+              3
             ],
             "title": "Tenor Days",
-            "description": "Settlement tenor in days. Allowed: 1, 3, or 7."
+            "description": "Settlement tenor in days. Allowed: 1, 2 or 3."
           }
         },
         "type": "object",
@@ -2821,7 +2816,7 @@
           "required_margin_usdc": {
             "type": "number",
             "title": "Required Margin Usdc",
-            "description": "Margin required to open the hedge."
+            "description": "Margin required to open the position."
           },
           "platform_fee_usdc": {
             "type": "number",

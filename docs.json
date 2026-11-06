@@ -1,8 +1,8 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
-  "name": "Marks Hedging API",
-  "description": "Open and manage FX hedges for frontier-market currencies, programmatically.",
+  "name": "Marks Partner API",
+  "description": "Access liquidity, pricing and execution for frontier-market FX derivatives through the Marks Partner API.",
   "colors": {
     "primary": "#06B6D4",
     "light": "#22D3EE",
@@ -43,11 +43,11 @@
             "pages": ["guides/how-hedging-works", "guides/supported-markets"]
           },
           {
-            "group": "Your Account",
+            "group": "Your account",
             "pages": ["guides/accounts-and-team", "guides/funding"]
           },
           {
-            "group": "Hedge Lifecycle",
+            "group": "Trade lifecycle",
             "pages": [
               "guides/lifecycle",
               "guides/open-a-hedge",
@@ -80,7 +80,7 @@
             "pages": ["POST /quotes"]
           },
           {
-            "group": "Hedges",
+            "group": "Trades",
             "pages": [
               "POST /hedges",
               "POST /hedges/add",
@@ -95,6 +95,36 @@
       }
     ]
   },
+  "redirects": [
+    {
+      "source": "/api-reference/hedges/open-a-hedge",
+      "destination": "/api-reference/hedges/submit-a-trade"
+    },
+    {
+      "source": "/api-reference/hedges/list-hedges",
+      "destination": "/api-reference/hedges/list-trade-records"
+    },
+    {
+      "source": "/api-reference/hedges/close-a-hedge",
+      "destination": "/api-reference/hedges/close-a-position"
+    },
+    {
+      "source": "/api-reference/hedges/add-to-a-hedge",
+      "destination": "/api-reference/hedges/increase-a-position"
+    },
+    {
+      "source": "/api-reference/hedges/reduce-a-hedge",
+      "destination": "/api-reference/hedges/reduce-a-position"
+    },
+    {
+      "source": "/api-reference/hedges/closed-hedge-history",
+      "destination": "/api-reference/hedges/trade-history"
+    },
+    {
+      "source": "/api-reference/hedges/get-a-hedge",
+      "destination": "/api-reference/hedges/get-a-trade-record"
+    }
+  ],
   "footer": {
     "links": [
       {

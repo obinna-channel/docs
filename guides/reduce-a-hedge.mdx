@@ -1,24 +1,24 @@
 ---
-title: "Reduce a Hedge"
-description: "Remove notional from an open Hedge, keeping the same maturity."
+title: "Reduce a position"
+description: "Remove notional from an open position while keeping the same maturity."
 ---
 
-Reducing is the mirror of [adding](/guides/add-to-a-hedge): it removes notional from your open Hedge on a market and side while keeping the same `maturity_at`. The reduction is proportional - the margin backing the position scales down with it - so the rest of the position is unchanged. Reducing is asynchronous and fills the same way an open does.
+Reducing is the mirror of [increasing a position](/guides/add-to-a-hedge): it removes notional from your open position on a market and side while keeping the same `maturity_at`. The reduction is proportional - the margin backing the position scales down with it - so the rest of the position is unchanged. Reducing is asynchronous and fills the same way an opening trade does.
 
-If the amount you remove covers roughly the whole position, the Hedge closes fully. To deliberately exit a position, [close it](/guides/close-and-settle) instead.
+If the amount you remove covers roughly the whole position, the position closes fully. To deliberately exit a position, [close it](/guides/close-and-settle) instead.
 
 ## Request
 
-Reducing is by market and side. Marks resolves your open Hedge on that side server-side.
+Reduce a position by market and side. Marks identifies your open position on that side.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `market` | string | No | Defaults to `USDTNGN`. |
-| `side` | string | Yes | `buy` or `sell` - the side of the open Hedge to reduce. |
+| `side` | string | Yes | `buy` or `sell` - the side of the open position to reduce. |
 | `reduce_notional_usd` | number | Yes | Notional to remove, greater than 0. |
 
 <Info>
-Pass an `Idempotency-Key` so the reduction is safe to retry. See [API Conventions](/guides/api-conventions#idempotency).
+Pass an `Idempotency-Key` so the reduction is safe to retry. See [API conventions](/guides/api-conventions#idempotency).
 </Info>
 
 ```bash
@@ -29,12 +29,12 @@ curl -X POST "$BASE_URL/hedges/decrease" \
   -d '{"market":"USDTNGN","side":"sell","reduce_notional_usd":50000}'
 ```
 
-Returns `404 no_open_hedge` if you don't have an open Hedge on that side.
+Returns `404 no_open_hedge` if you don't have an open position on that side.
 
 ## The response
 
 The response returns `status: "submitted"` with an `order_tx_hash`; the reduction fills shortly after. `hedge_id` is unchanged - the reduction nets out of the same position. `reduced_notional_usd` is what you removed, `new_notional_usd` is the position's total after the reduction, and `maturity_at` is unchanged.
 
 <Tip>
-To grow a position instead, see [Add to a Hedge](/guides/add-to-a-hedge). To exit completely, see [Close & Settle](/guides/close-and-settle).
+To grow a position instead, see [Increase a position](/guides/add-to-a-hedge). To exit completely, see [Close and settle](/guides/close-and-settle).
 </Tip>

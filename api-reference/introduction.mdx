@@ -1,9 +1,13 @@
 ---
 title: "Introduction"
-description: "Base URL, authentication, and response conventions for the Marks Partner API."
+description: "Access NDF pricing, trade execution and position management through the Marks Partner API."
 ---
 
-The Marks Partner API lets payment companies and fintechs open and manage FX Hedges programmatically - currently on USDT/NGN, with more pairs to follow. Each Hedge is a non-deliverable forward (NDF): a contract that fixes an exchange rate for a chosen tenor and cash-settles the difference at maturity in USDC.
+Marks is a liquidity partner for frontier-market FX hedging. The Marks Partner API lets you request quotes, submit trades and manage positions, currently on USDT/NGN.
+
+A **non-deliverable forward (NDF)** is a contract that fixes an exchange rate for a chosen tenor and cash-settles the difference at maturity in USDC.
+
+The reference uses the API's existing `/hedges` routes and `hedge_id` identifiers for trades and positions.
 
 ## Base URL
 
@@ -29,8 +33,8 @@ Every endpoint returns the same envelope:
 { "data": ..., "error": null, "meta": {} }
 ```
 
-On success `data` is populated and `error` is null. On failure `data` is null and `error` carries a machine-readable `code`, a `message`, and optional `details`. Amounts are in USDC unless noted. See [API Conventions](/guides/api-conventions#errors) for the full code list.
+On success `data` is populated and `error` is null. On failure `data` is null and `error` carries a machine-readable `code`, a `message`, and optional `details`. Amounts are in USDC unless noted. See [API conventions](/guides/api-conventions#errors) for the full code list.
 
 ## Idempotency
 
-Opening, adding, reducing, and closing accept an `Idempotency-Key` header so retries are safe. See [API Conventions](/guides/api-conventions#idempotency).
+Opening, increasing, reducing and closing positions accept an `Idempotency-Key` header so retries are safe. See [API conventions](/guides/api-conventions#idempotency).

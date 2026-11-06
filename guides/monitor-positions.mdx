@@ -1,9 +1,9 @@
 ---
-title: "Monitor Positions"
-description: "Read a live Hedge's P&L, accrued carry, and margin."
+title: "Monitor positions"
+description: "Read a live position's P&L, accrued carry and margin."
 ---
 
-Once a Hedge fills, it becomes a live position. Two read endpoints cover monitoring: `GET /positions` for per-position detail, and `GET /account` for the aggregate picture across everything you hold.
+Once an opening trade fills, the position is live. Two read endpoints cover monitoring: `GET /positions` for per-position detail, and `GET /account` for the aggregate picture across everything you hold.
 
 ## Positions
 
@@ -49,4 +49,4 @@ curl "$BASE_URL/account" \
 | `max_exposure_usd` | Your aggregate exposure cap. |
 | `available_exposure_usd` | Remaining exposure you can open now = cap − exposure. |
 
-Use `available_exposure_usd` before opening or adding to confirm you have the headroom; an open that would exceed the cap returns `400 exposure_exceeded`.
+Use `available_exposure_usd` before opening or increasing a position to confirm you have the headroom; an open that would exceed the cap returns `400 exposure_exceeded`.
